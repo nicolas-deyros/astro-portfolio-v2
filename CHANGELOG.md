@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.19] - 2026-11-28
+
+### ⬆️ Dependencies
+
+- Replaced the deprecated `@react-email/components` 0.3.2 with `@react-email/render` 2.3.1: only `render` was used. The contact email HTML is byte-identical.
+- Removed the unused `react-email` CLI (4.2.3).
+
+### 🧪 Tests
+
+- Added `test/unit/email.test.ts` for the rendered contact email.
+
 ## [4.4.18] - 2026-11-28
 
 ### 🧪 Tests

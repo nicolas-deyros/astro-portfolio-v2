@@ -1,4 +1,4 @@
-import { render } from '@react-email/components'
+import { render } from '@react-email/render'
 import type React from 'react'
 import { Resend } from 'resend'
 
@@ -75,7 +75,11 @@ interface ClientAccessEmailParams {
 // need a component. Caller bakes the client name into heading/intro.
 async function sendClientAccessEmail(
 	{ email, url, expiresInDays }: ClientAccessEmailParams,
-	{ heading, intro, subject }: { heading: string; intro: string; subject: string },
+	{
+		heading,
+		intro,
+		subject,
+	}: { heading: string; intro: string; subject: string },
 ) {
 	if (!import.meta.env.RESEND_API_KEY) {
 		throw new Error('RESEND_API_KEY is missing')
