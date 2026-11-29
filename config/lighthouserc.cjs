@@ -10,7 +10,7 @@ if (
 	parsed.port ||
 	parsed.username ||
 	parsed.password ||
-	!/^([a-z0-9-]+\.)+vercel\.app$/.test(parsed.hostname)
+	!/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+vercel\.app$/.test(parsed.hostname)
 ) {
 	throw new Error(
 		`PREVIEW_URL must be an https://*.vercel.app deployment, got ${JSON.stringify(preview)}`,
