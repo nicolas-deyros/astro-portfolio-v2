@@ -1,27 +1,62 @@
+import { readFileSync } from 'fs'
 import { createRequire } from 'module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const authenticate = require('../../config/lighthouse-auth.cjs')
-const { ci } = require('../../config/lighthouserc.cjs')
 
 const PREVIEW = 'https://preview.example.vercel.app'
+const FAVICON = `${PREVIEW}/favicon.ico`
+const BYPASS_HEADERS = {
+	'x-vercel-protection-bypass': 'test-token',
+	'x-vercel-set-bypass-cookie': 'true',
+}
 
-function fakeBrowser(
-	finalUrl: string,
-	ok = true,
-): Record<'page' | 'browser', Record<string, ReturnType<typeof vi.fn>>> {
+function loadConfig(previewUrl: string) {
+	vi.stubEnv('PREVIEW_URL', previewUrl)
+	// The config validates PREVIEW_URL when it loads, so load it afresh.
+	Reflect.deleteProperty(
+		require.cache,
+		require.resolve('../../config/lighthouserc.cjs'),
+	)
+	return require('../../config/lighthouserc.cjs').ci
+}
+
+function fakeRequest(url: string) {
+	return {
+		url: () => url,
+		headers: () => ({ accept: '*/*' }),
+		continue: vi.fn(),
+		abort: vi.fn(),
+	}
+}
+
+// `hops` are the requests Chrome makes for one goto: the first URL and each redirect.
+function fakeBrowser(hops: string[] = [FAVICON], status: number | null = 200) {
+	const requests: ReturnType<typeof fakeRequest>[] = []
+	let intercept: (request: ReturnType<typeof fakeRequest>) => unknown
 	const page = {
 		setCacheEnabled: vi.fn(),
-		setExtraHTTPHeaders: vi.fn(),
-		goto: vi.fn().mockResolvedValue({
-			ok: () => ok,
-			status: () => (ok ? 200 : 401),
-			url: () => finalUrl,
+		setRequestInterception: vi.fn(),
+		on: vi.fn((_, handler) => {
+			intercept = handler
+		}),
+		goto: vi.fn(async () => {
+			for (const url of hops) {
+				const request = fakeRequest(url)
+				requests.push(request)
+				await intercept(request)
+				if (request.abort.mock.calls.length) {
+					throw new Error(`net::ERR_FAILED at ${FAVICON}`)
+				}
+			}
+			if (status === null) return null
+			return { ok: () => status < 300, status: () => status }
 		}),
 		close: vi.fn(),
 	}
-	return { page, browser: { newPage: vi.fn().mockResolvedValue(page) } }
+	const browser = { newPage: vi.fn().mockResolvedValue(page) }
+	return { page, browser, requests }
 }
 
 describe('Lighthouse CI preview authentication', () => {
@@ -29,23 +64,58 @@ describe('Lighthouse CI preview authentication', () => {
 	afterEach(() => vi.unstubAllEnvs())
 
 	it('requests the cookie from a static asset, keeping the secret out of URLs', async () => {
-		const { page, browser } = fakeBrowser(`${PREVIEW}/favicon.ico`)
+		const { page, browser, requests } = fakeBrowser()
 
 		await authenticate(browser, { url: `${PREVIEW}/blog` })
 
 		// A cached favicon from an earlier URL would answer 304, which is not "ok".
 		expect(page.setCacheEnabled).toHaveBeenCalledWith(false)
-		expect(page.setExtraHTTPHeaders).toHaveBeenCalledWith({
-			'x-vercel-protection-bypass': 'test-token',
-			'x-vercel-set-bypass-cookie': 'true',
+		expect(page.setRequestInterception).toHaveBeenCalledWith(true)
+		expect(page.goto).toHaveBeenCalledWith(FAVICON)
+		expect(requests[0].continue).toHaveBeenCalledWith({
+			headers: { accept: '*/*', ...BYPASS_HEADERS },
 		})
-		expect(page.goto).toHaveBeenCalledWith(`${PREVIEW}/favicon.ico`)
 		expect(page.close).toHaveBeenCalled()
 	})
 
-	it('fails when the secret is missing', async () => {
-		vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', '')
-		const { browser } = fakeBrowser(`${PREVIEW}/favicon.ico`)
+	it('follows the same-origin redirect that sets the cookie', async () => {
+		const { browser, requests } = fakeBrowser([FAVICON, FAVICON])
+
+		await authenticate(browser, { url: PREVIEW })
+
+		expect(requests[1].continue).toHaveBeenCalledWith({
+			headers: { accept: '*/*', ...BYPASS_HEADERS },
+		})
+	})
+
+	it('never sends a request, or the secret, to another origin', async () => {
+		const { page, browser, requests } = fakeBrowser([
+			FAVICON,
+			'https://vercel.com/login?nonce=abc',
+		])
+
+		await expect(authenticate(browser, { url: PREVIEW })).rejects.toThrow(
+			/Vercel protection bypass failed.*redirected to https:\/\/vercel\.com\/login$/,
+		)
+		expect(requests[1].abort).toHaveBeenCalled()
+		expect(requests[1].continue).not.toHaveBeenCalled()
+		expect(page.close).toHaveBeenCalled()
+	})
+
+	it('trims the secret', async () => {
+		vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', ' test-token\n')
+		const { browser, requests } = fakeBrowser()
+
+		await authenticate(browser, { url: PREVIEW })
+
+		expect(requests[0].continue).toHaveBeenCalledWith({
+			headers: { accept: '*/*', ...BYPASS_HEADERS },
+		})
+	})
+
+	it.each(['', '  \n'])('fails when the secret is %j', async secret => {
+		vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', secret)
+		const { browser } = fakeBrowser()
 
 		await expect(authenticate(browser, { url: PREVIEW })).rejects.toThrow(
 			'VERCEL_AUTOMATION_BYPASS_SECRET is not set',
@@ -53,30 +123,35 @@ describe('Lighthouse CI preview authentication', () => {
 		expect(browser.newPage).not.toHaveBeenCalled()
 	})
 
-	it.each([
-		['an error status', `${PREVIEW}/favicon.ico`, false],
-		['a redirect to the login page', 'https://vercel.com/login', true],
-	])('fails and closes the page on %s', async (_, finalUrl, ok) => {
-		const { page, browser } = fakeBrowser(finalUrl, ok)
+	it('refuses to send the secret over plain HTTP', async () => {
+		const { browser } = fakeBrowser()
 
-		await expect(authenticate(browser, { url: PREVIEW })).rejects.toThrow(
-			'Vercel protection bypass failed',
-		)
-		expect(page.close).toHaveBeenCalled()
+		await expect(
+			authenticate(browser, { url: 'http://preview.example.vercel.app' }),
+		).rejects.toThrow('Refusing to send the bypass secret over http:')
+		expect(browser.newPage).not.toHaveBeenCalled()
 	})
 
-	it('reports the status and final path, without the query string', async () => {
-		const { browser } = fakeBrowser('https://vercel.com/login?nonce=abc', false)
+	it.each([
+		[401, 'got status 401'],
+		[null, 'got no response'],
+	])('fails and closes the page on status %s', async (status, reason) => {
+		const { page, browser } = fakeBrowser([FAVICON], status)
 
 		await expect(authenticate(browser, { url: PREVIEW })).rejects.toThrow(
-			/got 401 from https:\/\/vercel\.com\/login$/,
+			`Vercel protection bypass failed for ${PREVIEW}: ${reason}`,
 		)
+		expect(page.close).toHaveBeenCalled()
 	})
 })
 
 describe('Lighthouse CI configuration', () => {
+	afterEach(() => vi.unstubAllEnvs())
+
 	// LHCI defaults to the best run, which hides a page that is slow in most runs.
 	it('warns when the median score is below 90 in any category', () => {
+		const ci = loadConfig(PREVIEW)
+
 		for (const category of [
 			'performance',
 			'accessibility',
@@ -91,6 +166,49 @@ describe('Lighthouse CI configuration', () => {
 	})
 
 	it('never sends extra headers with audited pages', () => {
-		expect(ci.collect.settings.extraHeaders).toBeUndefined()
+		expect(loadConfig(PREVIEW).collect.settings.extraHeaders).toBeUndefined()
+	})
+
+	it.each([PREVIEW, `${PREVIEW}/`])('builds the audited URLs from %s', url => {
+		expect(loadConfig(url).collect.url).toEqual([
+			`${PREVIEW}/`,
+			`${PREVIEW}/blog`,
+			`${PREVIEW}/blog/vibe-coding-productivity`,
+			`${PREVIEW}/contact`,
+			`${PREVIEW}/links`,
+		])
+	})
+
+	it.each([
+		'',
+		'http://preview.example.vercel.app',
+		'https://vercel.com/team/project/abc',
+		'https://preview.vercel.app.example.com',
+	])('rejects the preview URL %j', url => {
+		expect(() => loadConfig(url)).toThrow('PREVIEW_URL must be')
+	})
+})
+
+describe('Lighthouse CI workflow', () => {
+	const workflow = readFileSync('.github/workflows/lighthouse.yml', 'utf8')
+
+	// `deployment_status` loads the workflow and its config from the deployed
+	// commit, which would hand that commit the bypass secret.
+	it('runs only from the default branch', () => {
+		expect(workflow).toMatch(
+			/^on:\r?\n {2}repository_dispatch:\r?\n {4}types: \[vercel\.deployment\.success\]/m,
+		)
+		expect(workflow).not.toMatch(
+			/^\s*deployment_status:|^on: deployment_status/m,
+		)
+		expect(workflow).not.toMatch(/^\s*ref:/m)
+	})
+
+	it('audits previews only and reports on the deployed commit', () => {
+		expect(workflow).toContain(
+			"github.event.client_payload.environment == 'preview'",
+		)
+		expect(workflow).toContain('statuses: write')
+		expect(workflow).toContain('/statuses/$SHA')
 	})
 })

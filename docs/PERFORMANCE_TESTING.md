@@ -2,7 +2,9 @@
 
 ## Lighthouse CI
 
-`.github/workflows/lighthouse.yml` audits every successful Vercel **preview** deployment with Lighthouse CI.
+`.github/workflows/lighthouse.yml` audits every successful Vercel **preview** deployment with Lighthouse CI. Vercel starts it with the `vercel.deployment.success` `repository_dispatch` event. The result appears on the pull request as the `lighthouse` commit status.
+
+GitHub runs the workflow and `config/lighthouse*.cjs` from the default branch, so a change to them takes effect only after it is merged.
 
 | Setting   | Value                                                                |
 | --------- | -------------------------------------------------------------------- |
@@ -12,7 +14,7 @@
 | Level     | `warn`: a low score adds a warning and does not fail the job         |
 | Reports   | Uploaded as the `lighthouse-results` artifact of the workflow run    |
 
-Change thresholds in `config/lighthouserc.cjs`. To make a category blocking, change its level from `warn` to `error`.
+Change pages and thresholds in `config/lighthouserc.cjs`. To make a category blocking, change its level from `warn` to `error`.
 
 ### Preview differences
 
@@ -28,7 +30,7 @@ Previews are behind Vercel Deployment Protection, so the workflow needs a bypass
 
 Without the secret the job fails with `VERCEL_AUTOMATION_BYPASS_SECRET is not set`.
 
-`config/lighthouse-auth.cjs` exchanges the secret for a cookie by requesting `/favicon.ico`. Do not pass the secret in Lighthouse `extraHeaders` or in an audited URL: third-party hosts such as Google Analytics would receive it.
+`config/lighthouse-auth.cjs` exchanges the secret for a cookie by requesting `/favicon.ico`, and blocks requests to any other origin while it does. Do not pass the secret in Lighthouse `extraHeaders` or in an audited URL: third-party hosts such as Google Analytics would receive it.
 
 ## Manual checks
 

@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.20] - 2026-11-29
+
+### 🔒 Security
+
+- The Lighthouse auth script no longer sends the Vercel bypass secret to another origin when the preview redirects or loads third-party content. It also refuses plain HTTP and trims the secret.
+- The Lighthouse workflow runs on `repository_dispatch` from the default branch, so a pull request cannot change the code that receives the secret. It accepts only `https://*.vercel.app` preview URLs and reports a `lighthouse` commit status.
+- Claude Code now denies pushes that overwrite or delete remote branches without `--force`: `+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d` and `:branch`.
+
+### 🛠️ Tooling
+
+- The adversarial review watcher waits up to 15 minutes per reviewer instead of 5.
+
 ## [4.4.19] - 2026-11-28
 
 ### ⬆️ Dependencies

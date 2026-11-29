@@ -71,8 +71,15 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 ## CI Secrets
 
-- `VERCEL_AUTOMATION_BYPASS_SECRET` lets the Lighthouse workflow reach protected previews. `config/lighthouse-auth.cjs` sends it only with a request for a static asset on the preview, in exchange for a cookie. Never pass it in an audited URL or in Lighthouse `extraHeaders`. Rotate it in Vercel (Deployment Protection) and update the GitHub secret.
+- `VERCEL_AUTOMATION_BYPASS_SECRET` lets the Lighthouse workflow reach protected previews. `config/lighthouse-auth.cjs` sends it only to the preview origin, with a request for a static asset, in exchange for a cookie. It blocks any redirect to another origin and refuses plain HTTP. `config/lighthouserc.cjs` accepts only `https://*.vercel.app` preview URLs. Never pass the secret in an audited URL or in Lighthouse `extraHeaders`. Rotate it in Vercel (Deployment Protection) and update the GitHub secret.
+- The Lighthouse workflow runs on `repository_dispatch`, so GitHub takes the workflow and its files from the default branch. Do not switch it to `deployment_status` or check out the deployed commit: either lets that commit read the secret. Anyone with write access to the repository can still read repository secrets from a workflow of their own.
 - Third-party actions in `.github/workflows/lighthouse.yml` are pinned to commit SHAs.
+
+---
+
+## Coding Agent Permissions
+
+`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). Other pushes run without a prompt. The rules match command text, so another spelling such as `git -C <dir> push` or a quoted `'+ref'` is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
 
 ---
 
