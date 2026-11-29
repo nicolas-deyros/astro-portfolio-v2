@@ -190,6 +190,13 @@ describe('Lighthouse CI configuration', () => {
 		expect(loadConfig(PREVIEW).collect.settings.extraHeaders).toBeUndefined()
 	})
 
+	it.each([
+		'https://a.vercel.app',
+		'https://portfolio-git-fix-branch--team.vercel.app',
+	])('accepts the preview URL %j', url => {
+		expect(loadConfig(url).collect.url[0]).toBe(`${url}/`)
+	})
+
 	it.each([PREVIEW, `${PREVIEW}/`])('builds the audited URLs from %s', url => {
 		expect(loadConfig(url).collect.url).toEqual([
 			`${PREVIEW}/`,
@@ -207,6 +214,10 @@ describe('Lighthouse CI configuration', () => {
 		'https://preview.vercel.app.example.com',
 		'https://.vercel.app',
 		'https://..vercel.app',
+		'https://-.vercel.app',
+		'https://-preview.vercel.app',
+		'https://preview-.vercel.app',
+		'https://preview.-team.vercel.app',
 		'https://preview.vercel.app:8443',
 		'https://user:pass@preview.vercel.app',
 	])('rejects the preview URL %j', url => {

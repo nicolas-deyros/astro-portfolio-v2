@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.21] - 2026-11-29
+
+### 🔒 Security
+
+- `config/lighthouserc.cjs` rejects preview URLs with a hostname label that starts or ends with a hyphen, such as `https://-.vercel.app`.
+
 ## [4.4.20] - 2026-11-29
 
 ### 🔒 Security
