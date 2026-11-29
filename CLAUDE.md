@@ -178,7 +178,7 @@ npm run fallow:fix        # Preview automatic dead-code removal (dry-run)
 
 ### Lighthouse CI
 
-`.github/workflows/lighthouse.yml` audits each successful Vercel preview (warns below 90). Needs the `VERCEL_AUTOMATION_BYPASS_SECRET` repository secret. See `docs/PERFORMANCE_TESTING.md`.
+`.github/workflows/lighthouse.yml` audits each successful Vercel preview (warns below 90). It runs from the default branch, so changes to it apply after merge. Needs the `VERCEL_AUTOMATION_BYPASS_SECRET` repository secret. See `docs/PERFORMANCE_TESTING.md`.
 
 ## Development Conventions
 
@@ -220,7 +220,7 @@ Every change, however small, includes these steps. Do them without being asked a
 4. Full verification: `npm run check:full`
 5. PR lifecycle: Mark Ready for Review (`gh pr ready`) → Enable Auto-Merge (`gh pr merge --auto --squash`)
 
-Claude Code permissions shared by the team live in `.claude/settings.json` (allow/ask/deny rules). Personal overrides go in the gitignored `.claude/settings.local.json`.
+Claude Code permissions shared by the team live in `.claude/settings.json` (allow/ask/deny rules). Force pushes and remote-branch deletion are denied. Personal overrides go in the gitignored `.claude/settings.local.json`.
 
 ## Engineering Preferences
 

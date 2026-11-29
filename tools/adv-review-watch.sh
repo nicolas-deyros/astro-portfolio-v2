@@ -18,7 +18,7 @@ set -euo pipefail
 #   --no-judge            Run Phase 2 reviewers only (default runs with --judge)
 #   --seed                Mark all current local branch HEADs as already reviewed and exit
 #   --dry-run             Show which branches would be audited without invoking agy
-#   --timeout <duration>  Timeout passed to adv-review.sh (default: 5m)
+#   --timeout <duration>  Timeout passed to adv-review.sh (default: 15m)
 #   -h, --help            Show this help
 
 usage() {
@@ -36,7 +36,7 @@ Options:
   --no-judge            Skip Phase 3 Judge (run Phase 2 reviewers only)
   --seed                Mark all current local branch HEADs as reviewed (prevents auditing old branches)
   --dry-run             Print eligible/skipped branches without running adv-review.sh
-  --timeout <duration>  Timeout per agy call (default: 5m)
+  --timeout <duration>  Timeout per agy call (default: 15m)
   -h, --help            Show this help
 EOF
 }
@@ -49,7 +49,7 @@ BASE_REF=""
 USE_JUDGE=true
 SEED_ONLY=false
 DRY_RUN=false
-PRINT_TIMEOUT="5m"
+PRINT_TIMEOUT="15m"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in

@@ -1,18 +1,22 @@
 name: Lighthouse
 
-# Vercel reports each deployment to GitHub; audit successful previews only.
-on: deployment_status
+# Vercel dispatches this event for each deployment. GitHub runs it with the
+# workflow and files of the default branch, so a pull request cannot change what
+# receives the bypass secret. Do not switch to `deployment_status` or check out
+# the deployed commit.
+on:
+  repository_dispatch:
+    types: [vercel.deployment.success]
 
 jobs:
   lighthouse:
-    if: >-
-      github.event.deployment_status.state == 'success' &&
-      startsWith(github.event.deployment_status.environment, 'Preview')
+    if: github.event.client_payload.environment == 'preview'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      statuses: write
     env:
-      PREVIEW_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      PREVIEW_URL: ${{ github.event.client_payload.url }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -33,9 +37,19 @@ jobs:
         with:
           configPath: ./config/lighthouserc.cjs
           uploadArtifacts: true
-          urls: |
-            ${{ env.PREVIEW_URL }}/
-            ${{ env.PREVIEW_URL }}/blog
-            ${{ env.PREVIEW_URL }}/blog/vibe-coding-productivity
-            ${{ env.PREVIEW_URL }}/contact
-            ${{ env.PREVIEW_URL }}/links
+
+      # This run belongs to the default branch; show the result on the pull request.
+      - name: Report the result on the deployed commit
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.client_payload.git.sha }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: |
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::notice::No commit SHA in the dispatch payload; no status reported."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$STATE" -f context=lighthouse \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
