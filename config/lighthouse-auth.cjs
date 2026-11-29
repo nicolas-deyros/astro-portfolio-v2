@@ -22,19 +22,20 @@ module.exports = async (browser, { url }) => {
 		// request and stop anything that leaves the preview.
 		await page.setRequestInterception(true)
 		let blocked
+		// Nothing awaits this listener; a failed request makes goto fail instead.
+		const ignore = () => {}
 		page.on('request', request => {
 			const target = new URL(request.url())
 			if (target.origin !== asset.origin) {
 				blocked = target
-				return request.abort()
+				return request.abort().catch(ignore)
 			}
-			return request.continue({
-				headers: {
-					...request.headers(),
-					'x-vercel-protection-bypass': secret,
-					'x-vercel-set-bypass-cookie': 'true',
-				},
-			})
+			const headers = {
+				...request.headers(),
+				'x-vercel-protection-bypass': secret,
+				'x-vercel-set-bypass-cookie': 'true',
+			}
+			return request.continue({ headers }).catch(ignore)
 		})
 
 		const response = await page.goto(asset.href).catch(error => {

@@ -79,7 +79,7 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 ## Coding Agent Permissions
 
-`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). Other pushes run without a prompt. The rules match command text, so another spelling such as `git -C <dir> push` or a quoted `'+ref'` is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
+`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). Other pushes run without a prompt. The rules match command text, so another spelling such as `git -C <dir> push`, a quoted `'+ref'`, or another bundle of short flags (`-vf`, `-qd`) is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
 
 ---
 

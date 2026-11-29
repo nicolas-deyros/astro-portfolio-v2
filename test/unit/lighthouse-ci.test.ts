@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import { readFileSync } from 'fs'
 import { createRequire } from 'module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,8 +27,8 @@ function fakeRequest(url: string) {
 	return {
 		url: () => url,
 		headers: () => ({ accept: '*/*' }),
-		continue: vi.fn(),
-		abort: vi.fn(),
+		continue: vi.fn().mockResolvedValue(undefined),
+		abort: vi.fn().mockResolvedValue(undefined),
 	}
 }
 
@@ -145,6 +146,26 @@ describe('Lighthouse CI preview authentication', () => {
 	})
 })
 
+describe('Lighthouse CI request interception', () => {
+	beforeEach(() => vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-token'))
+	afterEach(() => vi.unstubAllEnvs())
+
+	// Puppeteer ignores the listener's result, so a rejection would crash Node.
+	it.each([
+		['continue', FAVICON],
+		['abort', 'https://vercel.com/login'],
+	] as const)('swallows a failed %s', async (method, url) => {
+		const { page, browser } = fakeBrowser()
+		await authenticate(browser, { url: PREVIEW })
+		const listener = page.on.mock.calls[0][1]
+		const request = fakeRequest(url)
+		request[method].mockRejectedValue(new Error('Target closed'))
+
+		await expect(Promise.resolve(listener(request))).resolves.toBeUndefined()
+		expect(request[method]).toHaveBeenCalled()
+	})
+})
+
 describe('Lighthouse CI configuration', () => {
 	afterEach(() => vi.unstubAllEnvs())
 
@@ -184,6 +205,10 @@ describe('Lighthouse CI configuration', () => {
 		'http://preview.example.vercel.app',
 		'https://vercel.com/team/project/abc',
 		'https://preview.vercel.app.example.com',
+		'https://.vercel.app',
+		'https://..vercel.app',
+		'https://preview.vercel.app:8443',
+		'https://user:pass@preview.vercel.app',
 	])('rejects the preview URL %j', url => {
 		expect(() => loadConfig(url)).toThrow('PREVIEW_URL must be')
 	})
@@ -210,5 +235,27 @@ describe('Lighthouse CI workflow', () => {
 		)
 		expect(workflow).toContain('statuses: write')
 		expect(workflow).toContain('/statuses/$SHA')
+		expect(workflow).toContain('if: ${{ !cancelled() }}')
+		expect(workflow).not.toContain('always()')
+	})
+
+	it.each([
+		['a'.repeat(40), true],
+		['', false],
+		['../../dispatches', false],
+	])('reports a status for the SHA %j: %s', (sha, reported) => {
+		// The status script is the last block in the workflow.
+		const script = workflow.split(/run: \|\r?\n/)[1].replace(/^ {10}/gm, '')
+
+		const output = execFileSync(
+			'bash',
+			['-c', `gh() { echo called; }\n${script}`],
+			{
+				env: { PATH: process.env.PATH, SHA: sha },
+				encoding: 'utf8',
+			},
+		)
+
+		expect(output.includes('called')).toBe(reported)
 	})
 })
