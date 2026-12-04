@@ -29,6 +29,9 @@ export default defineConfig({
 
 	vite: {
 		plugins: [tailwindcss()],
+		server: {
+			allowedHosts: ['dev1.ndeyros.dev', 'dev2.ndeyros.dev', 'dev3.ndeyros.dev'],
+		},
 		build: {
 			rollupOptions: {
 				// Preserve entry module exports so <astro-island> component-url

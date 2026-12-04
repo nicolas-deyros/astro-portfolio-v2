@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.0] - 2026-12-04
+
+### 📝 Content
+
+- Published new blog post: _Access Your Ubuntu AI-Agent Server with Zero Open Ports_ (`src/content/blog/zero-trust-ubuntu-ai-agent-server.mdx`) with a custom Zero Trust architecture infographic (`src/assets/blog/zero-trust-ubuntu-ai-agent-architecture.jpg`).
+
+### 🛠️ Tooling
+
+- Configured `vite.server.allowedHosts` in `astro.config.mjs` for `dev1.ndeyros.dev`, `dev2.ndeyros.dev`, and `dev3.ndeyros.dev` to support Cloudflare Tunnel dev previews.
+- Added Linux/homelab terms (`ttyd`, `TTYD`, `iTCO`, `wdt`) to `config/cspell-custom-dictionary.txt`.
+
 ## [4.4.21] - 2026-11-29
 
 ### 🔒 Security
