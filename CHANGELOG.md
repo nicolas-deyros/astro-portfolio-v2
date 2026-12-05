@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.0] - 2026-12-05
+
+### 🛠️ Tooling
+
+- Installed the `agent-harness` tooling: `tools/verify-repo.sh`, `tools/adv-review-pending.sh`, `scripts/setup-worktree.sh`, `.agents/hooks.json`, `.agents/review-config.sh`, and a Claude Code `SessionStart` hook that reports pending review verdicts.
+- Updated the adversarial review scripts: 15-minute timeout, and an empty report or verdict now fails the run.
+
+### 🔒 Security
+
+- Review worktrees take agent instructions from the base commit and load no hooks.
+- Each review worktree keeps its own copy of `local.db`; `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from the shell are not passed to reviewers.
+
 ## [4.5.1] - 2026-12-04
 
 ### 🔒 Security

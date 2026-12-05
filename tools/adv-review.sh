@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Adversarial Review automation (Scenario A: detached ephemeral worktrees + parallel agy reviewers)
+# Adversarial Review automation (detached ephemeral worktrees + parallel agy reviewers)
 # Usage:
 #   ./tools/adv-review.sh <target-branch-or-commit> [base-branch] [options]
 #
@@ -9,7 +9,7 @@ set -euo pipefail
 #   --wip <author-worktree>   Also snapshot uncommitted changes (tracked + untracked) from an author worktree
 #   --judge                   Run Phase 3 (Verification Judge) sequentially after reviewers complete
 #   --format <md|json>        Output format for reviewer reports (default: md)
-#   --timeout <duration>      Timeout per agy headless run (default: 5m, passed to agy --print-timeout)
+#   --timeout <duration>      Timeout per agy headless run (default: 15m, passed to agy --print-timeout)
 #   --model <model>           Optional model override passed to agy --model
 #   -h, --help                Show this help
 
@@ -22,14 +22,14 @@ Options:
   --wip <author-worktree>   Snapshot uncommitted changes from an author worktree (non-destructive)
   --judge                   Run Phase 3 (Verification Judge) after reviewers and save verdict.md
   --format <md|json>        Reviewer output format: md (default) or json
-  --timeout <duration>      Timeout per agy call (default: 5m)
+  --timeout <duration>      Timeout per agy call (default: 15m)
   --model <model>           Optional model override for agy
   -h, --help                Show this help
 
 Examples:
-  ./tools/adv-review.sh feat/checkout
-  ./tools/adv-review.sh feat/checkout master --judge
-  ./tools/adv-review.sh HEAD master --wip .claude/worktrees/feat-checkout
+  ./tools/adv-review.sh feat/v1
+  ./tools/adv-review.sh feat/v1 main --judge
+  ./tools/adv-review.sh HEAD main --wip .claude/worktrees/feat-example
 EOF
 }
 
@@ -38,7 +38,7 @@ BASE_REF=""
 WIP_DIR=""
 RUN_JUDGE=false
 OUTPUT_FORMAT="md"
-PRINT_TIMEOUT="5m"
+PRINT_TIMEOUT="15m"
 MODEL_OVERRIDE=""
 
 while [[ $# -gt 0 ]]; do
@@ -110,14 +110,30 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 REPO_NAME="$(basename "$REPO_ROOT")"
 PARENT_DIR="$(dirname "$REPO_ROOT")"
 
+# Initialize Node/NVM environment in current shell only for Node repos
+if [[ -f "$REPO_ROOT/package.json" && -f "$REPO_ROOT/scripts/setup-worktree.sh" ]]; then
+	# shellcheck disable=SC1091
+	source "$REPO_ROOT/scripts/setup-worktree.sh" --quiet || true
+fi
+
+# Load project-specific review rules if present, with generic fallbacks
+if [[ -f "$REPO_ROOT/.agents/review-config.sh" ]]; then
+	# shellcheck disable=SC1091
+	source "$REPO_ROOT/.agents/review-config.sh"
+fi
+: "${HARNESS_TEST_CMD:=./tools/verify-repo.sh (or ./scripts/setup-worktree.sh -- npm test)}"
+: "${HARNESS_ISOLATION_RULES:=isolate any filesystem, database, config, or network side effects inside temporary directories (e.g. mktemp -d). Never touch real user config/data directories or system services.}"
+: "${HARNESS_REVIEWER_1_FOCUS:=Focus aggressively on core logic, input validation, boundary conditions, concurrency/state corruption, and security vulnerabilities in the changed production code.}"
+: "${HARNESS_REVIEWER_2_FOCUS:=Focus aggressively on hollow or brittle tests, missing negative/error-path coverage, resource leaks, error-handling gaps, and UX/CLI/state synchronization bugs in the changed code and tests.}"
+
 # Auto-detect default base branch if omitted
 if [[ -z "$BASE_REF" ]]; then
 	if ORIGIN_HEAD="$(git -C "$REPO_ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
 		BASE_REF="${ORIGIN_HEAD#origin/}"
-	elif git -C "$REPO_ROOT" rev-parse --verify --quiet master >/dev/null; then
-		BASE_REF="master"
-	else
+	elif git -C "$REPO_ROOT" rev-parse --verify --quiet main >/dev/null; then
 		BASE_REF="main"
+	else
+		BASE_REF="master"
 	fi
 fi
 
@@ -147,8 +163,8 @@ if [[ -z "$DIFF_STAT" && -z "$WIP_DIR" ]]; then
 	exit 0
 fi
 
-# Prepare report directory (already gitignored under .claude/adversarial-review/)
-TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+# Prepare report directory (gitignored under .claude/adversarial-review/)
+TIMESTAMP="$(date +%Y%m%d-%H%M%S)-$$"
 BRANCH_SLUG="$(printf '%s' "$TARGET_REF" | tr '/: ' '---' | tr -cd 'a-zA-Z0-9._-')"
 RUN_DIR="$REPO_ROOT/.claude/adversarial-review/${BRANCH_SLUG}-${TIMESTAMP}"
 mkdir -p "$RUN_DIR"
@@ -176,26 +192,33 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# The reviewed branch must not instruct its own reviewer: agent config comes from the base commit.
+# Its changes to these files are still visible in the diff.
+use_base_instructions() {
+	local wt_path="$1" path
+	local pattern='(^|/)(\.agents|\.claude|\.gemini)(/|$)|(^|/)(AGENTS|CLAUDE|GEMINI)\.md$'
+	local -a trusted=()
+
+	while IFS= read -r -d '' path; do
+		git -C "$wt_path" update-index --skip-worktree -- "$path" 2>/dev/null || true # fails for untracked WIP files
+		rm -f -- "$wt_path/$path"
+	done < <(git -C "$wt_path" ls-files --cached --others -z | grep -zE "$pattern" || true)
+
+	mapfile -d '' trusted < <(git -C "$REPO_ROOT" ls-tree -r -z --name-only "$BASE_COMMIT" | grep -zE "$pattern" || true)
+	if (( ${#trusted[@]} )); then
+		git -C "$REPO_ROOT" archive "$BASE_COMMIT" -- "${trusted[@]}" | tar -x -C "$wt_path"
+	fi
+
+	# agy runs hooks.json on the host, so review sessions get none at all
+	rm -f -- "$wt_path/.agents/hooks.json"
+}
+
 setup_worktree() {
 	local wt_path="$1"
 	local db_name="$2"
 	local test_port="$3"
 
 	git -C "$REPO_ROOT" worktree add --detach "$wt_path" "$TARGET_COMMIT" >/dev/null 2>&1
-
-	# Symlink node_modules for instant unit test / type-check support
-	if [[ -d "$REPO_ROOT/node_modules" && ! -e "$wt_path/node_modules" ]]; then
-		ln -s "$REPO_ROOT/node_modules" "$wt_path/node_modules"
-	fi
-
-	# Isolate SQLite database and port per worktree
-	if [[ -f "$REPO_ROOT/local.db" ]]; then
-		cp "$REPO_ROOT/local.db" "$wt_path/$db_name"
-	fi
-	cat > "$wt_path/.env.local" <<EOF
-TURSO_DATABASE_URL=file:./${db_name}
-TEST_PORT=${test_port}
-EOF
 
 	# Apply uncommitted WIP snapshot non-destructively (never mutates author's git index)
 	if [[ -n "$WIP_DIR" ]]; then
@@ -207,6 +230,24 @@ EOF
 			cp -a "$WIP_DIR/$untracked" "$wt_path/$untracked"
 		done < <(git -C "$WIP_DIR" ls-files --others --exclude-standard -z)
 	fi
+
+	use_base_instructions "$wt_path"
+
+	# Link dependencies only: scripts from the reviewed branch must never run on the host, outside the sandbox
+	if [[ -d "$REPO_ROOT/node_modules" && ! -e "$wt_path/node_modules" ]]; then
+		ln -s "$REPO_ROOT/node_modules" "$wt_path/node_modules"
+	fi
+
+	# Each worktree gets a disposable DB copy and its own port. Remove first: the reviewed
+	# branch could ship these paths as symlinks pointing at host files.
+	rm -f -- "$wt_path/.env.local" "$wt_path/$db_name"
+	if [[ -f "$REPO_ROOT/local.db" ]]; then
+		cp "$REPO_ROOT/local.db" "$wt_path/$db_name"
+	fi
+	cat >"$wt_path/.env.local" <<EOF
+TURSO_DATABASE_URL=file:./${db_name}
+TEST_PORT=${test_port}
+EOF
 }
 
 echo "[adv-review] Target : $TARGET_REF (${TARGET_COMMIT:0:8})"
@@ -215,8 +256,13 @@ echo "[adv-review] Base   : $BASE_REF (${BASE_COMMIT:0:8})"
 echo "[adv-review] Output : $RUN_DIR"
 
 if [[ -n "$WIP_DIR" ]]; then
-	git -C "$WIP_DIR" diff HEAD > "$WIP_PATCH_FILE"
+	git -C "$WIP_DIR" diff --binary HEAD > "$WIP_PATCH_FILE"
 fi
+
+# Tells the repo's agy hooks that these sessions are headless reviews
+export ADV_REVIEW_HEADLESS=1
+# Shell variables override .env.local, so a real database URL or token must not reach reviewers
+unset TURSO_DATABASE_URL TURSO_AUTH_TOKEN
 
 echo "[adv-review] Creating isolated detached worktrees..."
 setup_worktree "$WT_1" "local.review-1.db" "4322"
@@ -238,8 +284,8 @@ COMMON_RULES="You are an independent adversarial code reviewer following the adv
 STRICT ROLE BOUNDARY:
 - Operate strictly in read-only reporting mode. Do NOT modify production source files, test files, or create commits.
 - Inspect changes using: ${DIFF_CMD}
-- You MAY run static checks (npm run type-check) or unit tests (npx vitest run --project unit --config ./config/vitest.config.ts) or one-off reproduction commands inside this disposable worktree.
-- Do NOT run e2e server tests (port 4321 is reserved and shared).
+- You MAY run verification via ${HARNESS_TEST_CMD} (or one-off reproduction scripts placed inside this disposable worktree).
+- ISOLATION: ${HARNESS_ISOLATION_RULES}
 - Do NOT praise the code or summarize what works.
 - Competitive scoring: you only score points for verified, reproducible bugs; fabricated or non-reproducible claims are penalized.
 - Every finding MUST include: (1) Exact file path and line number, (2) Concrete reproduction input or scenario, (3) Expected behavior vs. actual broken behavior, (4) Severity (Critical, High, Medium, Low) and confidence level.
@@ -249,12 +295,12 @@ STRICT ROLE BOUNDARY:
 PROMPT_1="${COMMON_RULES}
 
 REVIEWER 1 SPECIALIZATION:
-Focus aggressively on logic bugs, boundary values (off-by-one, 0, negative numbers, NaN, Infinity, empty strings/arrays, huge payloads), type coercion and malformed shapes, state corruption, race conditions, partial failures, and security/auth/sanitization bypasses."
+${HARNESS_REVIEWER_1_FOCUS}"
 
 PROMPT_2="${COMMON_RULES}
 
 REVIEWER 2 SPECIALIZATION:
-Focus aggressively on hollow tests (assertions that pass regardless of implementation bugs, missing negative test cases, mocked-away logic), schema/contract mismatches, Astro/SSR/client hydration edge cases, error handling gaps, and regressions against existing behavior."
+${HARNESS_REVIEWER_2_FOCUS}"
 
 AGY_COMMON_ARGS=(--sandbox --dangerously-skip-permissions --output-format "$AGY_OUT_FMT" --print-timeout "$PRINT_TIMEOUT")
 if [[ -n "$MODEL_OVERRIDE" ]]; then
@@ -283,6 +329,12 @@ wait "$PID_2" || STATUS_2=$?
 echo "[adv-review] Reviewer 1 finished (exit $STATUS_1) -> $REVIEW_1_FILE"
 echo "[adv-review] Reviewer 2 finished (exit $STATUS_2) -> $REVIEW_2_FILE"
 
+# A judge with a missing report would write a verdict that reads like a clean bill
+if [[ "$RUN_JUDGE" == true ]] && [[ ! -s "$REVIEW_1_FILE" || ! -s "$REVIEW_2_FILE" ]]; then
+	echo "Error: Empty reviewer report (timeout?). Judge skipped. Check *.stderr.log in $RUN_DIR." >&2
+	exit 1
+fi
+
 if [[ "$RUN_JUDGE" == true ]]; then
 	echo "[adv-review] Launching Phase 3 Verification Judge..."
 	setup_worktree "$WT_JUDGE" "local.review-judge.db" "4324"
@@ -294,16 +346,21 @@ Read both reviewer reports:
 
 Your mandate:
 1. Do NOT modify production code or create commits.
-2. For every finding reported by Reviewer 1 and Reviewer 2, reproduce or verify it directly against the code and runtime in this worktree.
+2. For every finding reported by Reviewer 1 and Reviewer 2, reproduce or verify it directly against the code and runtime in this worktree (using ${HARNESS_TEST_CMD}; ISOLATION: ${HARNESS_ISOLATION_RULES}).
 3. Reject findings that rely on impossible inputs already blocked by the runtime/parser or behavior explicitly allowed by the contract.
 4. Deduplicate overlapping findings from both reviewers into a single canonical issue.
 5. Produce a Markdown Verdict Table with columns: ID | Finding | Source Reviewer | Status (Accepted / Rejected) | Severity | Technical Justification.
 6. After the table, include a concise 'Handoff to Author (Phase 4)' section listing only Accepted findings with exact reproduction steps so the author agent can write failing tests first and then fix them."
 
+	AGY_JUDGE_ARGS=(--sandbox --dangerously-skip-permissions --output-format text --print-timeout "$PRINT_TIMEOUT")
+	if [[ -n "$MODEL_OVERRIDE" ]]; then
+		AGY_JUDGE_ARGS+=(--model "$MODEL_OVERRIDE")
+	fi
+
 	JUDGE_STATUS=0
 	(
 		cd "$WT_JUDGE"
-		agy -p "$JUDGE_PROMPT" --sandbox --dangerously-skip-permissions --output-format text --print-timeout "$PRINT_TIMEOUT" ${MODEL_OVERRIDE:+--model "$MODEL_OVERRIDE"} > "$VERDICT_FILE" 2> "$RUN_DIR/judge.stderr.log"
+		agy -p "$JUDGE_PROMPT" "${AGY_JUDGE_ARGS[@]}" > "$VERDICT_FILE" 2> "$RUN_DIR/judge.stderr.log"
 	) || JUDGE_STATUS=$?
 	echo "[adv-review] Judge finished (exit $JUDGE_STATUS) -> $VERDICT_FILE"
 fi
@@ -323,5 +380,9 @@ fi
 
 if [[ "$STATUS_1" -ne 0 || "$STATUS_2" -ne 0 ]]; then
 	echo "Warning: One or more reviewers exited non-zero. Check *.stderr.log in $RUN_DIR." >&2
+	exit 1
+fi
+if [[ "$RUN_JUDGE" == true ]] && [[ "$JUDGE_STATUS" -ne 0 || ! -s "$VERDICT_FILE" ]]; then
+	echo "Error: Judge failed (exit $JUDGE_STATUS) or produced an empty verdict. Check $RUN_DIR/judge.stderr.log." >&2
 	exit 1
 fi

@@ -320,3 +320,26 @@ No `.mcp.json` is checked in. Useful servers to configure locally:
 
 - **astro-mcp** — Astro framework operations (`npx -y @astrojs/mcp-server`)
 - **GitHub** — GitHub integration for repos, issues, and PRs (`npx -y @modelcontextprotocol/server-github`)
+
+<!-- agent-harness:start -->
+
+## Adversarial review: Phase 4 (resolving verdicts)
+
+`./tools/adv-review-watch.sh` audits branches and writes verdicts to `.claude/adversarial-review/<branch>-<date>/verdict.md`. Reviewers and judge run with `agy`, never with Claude Code.
+
+- The `SessionStart` hook in `.claude/settings.json` reports pending verdicts. If any have `Accepted` findings, tell the user in your first reply (count and path) and ask whether to run Phase 4.
+
+When the user approves:
+
+1. Read only the **Verdict Table** and **Handoff to Author (Phase 4)** sections, `Accepted` findings only.
+2. Work on a dedicated branch, never commit directly to the default branch.
+3. Write a failing test for each finding and confirm it fails.
+4. Fix, preferring structural validation over one-off patches.
+5. Confirm `./tools/verify-repo.sh` passes.
+6. `./tools/adv-review-pending.sh --resolve .claude/adversarial-review/<folder>`
+
+- Audit only your own branches: never bring third-party branches into this repository. The watcher audits every local branch, and `agy` reads and runs that code on this machine.
+- Review worktrees take agent instructions from the base commit and load no hooks.
+- Agree on a cutoff before re-auditing: each audit of the fixes can raise new findings.
+
+<!-- agent-harness:end -->

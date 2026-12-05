@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "../scripts/setup-worktree.sh --hook"
+      },
+      {
+        "type": "command",
+        "command": "../tools/verify-repo.sh --hook-session-start"
+      },
+      {
+        "type": "command",
+        "command": "../tools/adv-review-pending.sh --agy-hook"
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../tools/verify-repo.sh --hook-stop"
+      }
+    ]
+  }
+}
