@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.1] - 2026-12-04
+
+### 🔒 Security
+
+- Moved Vite `server.allowedHosts` out of `astro.config.mjs` into the local `DEV_ALLOWED_HOSTS` environment variable (documented in `.env.example`) so personal tunnel hostnames are never hardcoded in the repository.
+
 ## [4.5.0] - 2026-12-04
 
 ### 📝 Content
@@ -13,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🛠️ Tooling
 
-- Configured `vite.server.allowedHosts` in `astro.config.mjs` for `dev1.ndeyros.dev`, `dev2.ndeyros.dev`, and `dev3.ndeyros.dev` to support Cloudflare Tunnel dev previews.
+- Configured `vite.server.allowedHosts` in `astro.config.mjs` to support Cloudflare Tunnel dev previews.
 - Added Linux/homelab terms (`ttyd`, `TTYD`, `iTCO`, `wdt`) to `config/cspell-custom-dictionary.txt`.
 
 ## [4.4.21] - 2026-11-29
