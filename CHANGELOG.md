@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Installed the `agent-harness` tooling: `tools/verify-repo.sh`, `tools/adv-review-pending.sh`, `scripts/setup-worktree.sh`, `.agents/hooks.json`, `.agents/review-config.sh`, and a Claude Code `SessionStart` hook that reports pending review verdicts.
 - Updated the adversarial review scripts: 15-minute timeout, and an empty report or verdict now fails the run.
 
+### 🐛 Fixes
+
+- The heading hierarchy test ignores `#` comments inside fenced code blocks.
+
 ### 🔒 Security
 
 - Review worktrees take agent instructions from the base commit and load no hooks.

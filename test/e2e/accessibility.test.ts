@@ -124,7 +124,12 @@ describe('Accessibility Tests', () => {
 		it('should have proper heading hierarchy', () => {
 			blogPosts.forEach(post => {
 				const headingPattern = /^(#{1,6})\s+(.+)$/gm
-				const matches = [...post.content.matchAll(headingPattern)]
+				// `# comment` lines inside fenced code blocks are not headings
+				const prose = post.content.replace(
+					/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm,
+					'',
+				)
+				const matches = [...prose.matchAll(headingPattern)]
 
 				if (matches.length === 0) return // Skip posts without headings
 
