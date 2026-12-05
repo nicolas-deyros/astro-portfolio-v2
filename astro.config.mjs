@@ -7,6 +7,13 @@ import vercel from '@astrojs/vercel'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'astro/config'
 import icon from 'astro-icon'
+import { loadEnv } from 'vite'
+
+const env = loadEnv(process.env.NODE_ENV ?? 'development', process.cwd(), '')
+const devAllowedHosts =
+	env.DEV_ALLOWED_HOSTS?.split(',')
+		.map(host => host.trim())
+		.filter(Boolean) ?? []
 
 // https://astro.build/config
 export default defineConfig({
@@ -30,7 +37,7 @@ export default defineConfig({
 	vite: {
 		plugins: [tailwindcss()],
 		server: {
-			allowedHosts: ['dev1.ndeyros.dev', 'dev2.ndeyros.dev', 'dev3.ndeyros.dev'],
+			allowedHosts: devAllowedHosts,
 		},
 		build: {
 			rollupOptions: {
