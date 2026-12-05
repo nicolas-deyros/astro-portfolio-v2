@@ -26,3 +26,17 @@ Whenever you are asked to review, audit, verify, or inspect commits, branches, p
    - Deduplicate overlapping findings and reject impossible or out-of-contract claims.
    - Output a structured Verdict Table (`ID`, `Finding`, `Source Reviewer`, `Status: Accepted | Rejected`, `Technical Justification`) ready to hand back to the author agent (Claude Code) for Phase 4 (red test → fix → green suite).
    - Do **not** modify production code during Phase 3 unless the user explicitly asks you to implement the fixes.
+
+<!-- agent-harness:start -->
+
+## Adversarial review protocol
+
+When asked to review or audit commits, branches, pull requests or another agent's code, follow `.agents/skills/adversarial-review/SKILL.md`.
+
+- Reviewer (Phase 1-2): read-only. No edits to source or tests, no commits. Report only reproducible findings with `file:line`, scenario, expected vs. actual, severity and confidence.
+- Judge (Phase 3): reproduce every claim, deduplicate, and output a Verdict Table plus a Phase 4 handoff.
+- Isolate any filesystem, database, config or network side effects in temporary directories. See `.agents/review-config.sh`.
+- Audit only your own branches: never bring third-party branches into this repository. The watcher audits every local branch, and `agy` reads and runs that code on this machine.
+- Review worktrees take agent instructions from the base commit and load no hooks.
+
+<!-- agent-harness:end -->

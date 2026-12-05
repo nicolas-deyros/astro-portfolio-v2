@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Independent background watcher for Scenario A Adversarial Reviews.
+# Independent background watcher for Adversarial Reviews.
 # Designed for systemd --user timers (--once) or foreground polling (--loop).
 # Consumes zero AI tokens when no new eligible commits exist.
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 #   --interval <sec>      Seconds between scans in --loop mode (default: 120)
 #   --cooldown <sec>      Minimum commit age before auditing (default: 60)
 #   --repo <path>         Repository root path (default: current git repo)
-#   --base <branch>       Base branch to diff against (default: auto-detected master/main)
+#   --base <branch>       Base branch to diff against (default: auto-detected main/master)
 #   --no-judge            Run Phase 2 reviewers only (default runs with --judge)
 #   --seed                Mark all current local branch HEADs as already reviewed and exit
 #   --dry-run             Show which branches would be audited without invoking agy
@@ -32,7 +32,7 @@ Options:
   --interval <sec>      Poll interval in seconds for --loop mode (default: 120)
   --cooldown <sec>      Wait at least N seconds after the last commit (default: 60)
   --repo <path>         Target git repository path (default: current repo)
-  --base <branch>       Base branch (default: auto-detected master/main)
+  --base <branch>       Base branch (default: auto-detected main/master)
   --no-judge            Skip Phase 3 Judge (run Phase 2 reviewers only)
   --seed                Mark all current local branch HEADs as reviewed (prevents auditing old branches)
   --dry-run             Print eligible/skipped branches without running adv-review.sh
@@ -127,6 +127,7 @@ fi
 # Resolve common git directory so state is shared across main repo and worktrees
 GIT_COMMON_DIR="$(git -C "$REPO_ROOT" rev-parse --git-common-dir)"
 MAIN_REPO_ROOT="$(cd "$REPO_ROOT" && cd "$GIT_COMMON_DIR/.." && pwd)"
+REPO_NAME="$(basename "$MAIN_REPO_ROOT")"
 
 STATE_DIR="${MAIN_REPO_ROOT}/.claude/adversarial-review"
 STATE_FILE="${STATE_DIR}/.reviewed-shas"
@@ -139,15 +140,16 @@ touch "$STATE_FILE"
 if [[ -z "$BASE_REF" ]]; then
 	if ORIGIN_HEAD="$(git -C "$MAIN_REPO_ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
 		BASE_REF="${ORIGIN_HEAD#origin/}"
-	elif git -C "$MAIN_REPO_ROOT" rev-parse --verify --quiet master >/dev/null; then
-		BASE_REF="master"
-	else
+	elif git -C "$MAIN_REPO_ROOT" rev-parse --verify --quiet main >/dev/null; then
 		BASE_REF="main"
+	else
+		BASE_REF="master"
 	fi
 fi
 
 log() {
-	local msg="[adv-watch $(date +%H:%M:%S)] $*"
+	local msg
+	msg="[adv-watch $(date +%H:%M:%S)] $*"
 	echo "$msg"
 	echo "$msg" >> "$LOG_FILE"
 }
@@ -233,11 +235,11 @@ scan_once() {
 		if [[ "$rc" -eq 0 ]]; then
 			mark_reviewed "$sha" "$branch" "ok"
 			log "Completed audit for '$branch' (${sha:0:8})."
-			notify "Adversarial Review listo: $branch" "Revisa el veredicto en .claude/adversarial-review/ (commit ${sha:0:8})." "normal"
+			notify "Adversarial Review listo ($REPO_NAME): $branch" "Revisa el veredicto en .claude/adversarial-review/ (commit ${sha:0:8})." "normal"
 		else
 			mark_reviewed "$sha" "$branch" "failed(rc=$rc)"
 			log "Audit FAILED (rc=$rc) for '$branch' (${sha:0:8}). See $LOG_FILE"
-			notify "Adversarial Review falló: $branch" "Código de salida $rc. Revisa .claude/adversarial-review/watch.log" "critical"
+			notify "Adversarial Review falló ($REPO_NAME): $branch" "Código de salida $rc. Revisa .claude/adversarial-review/watch.log" "critical"
 		fi
 	done < <(git -C "$MAIN_REPO_ROOT" for-each-ref --format='%(refname:short)	%(objectname)	%(committerdate:unix)' refs/heads)
 }
