@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.1] - 2026-12-05
+
+### 📚 Documentation
+
+- Documented the agent harness in `README.md`, `docs/DEVELOPMENT.md`, and `CLAUDE.md`.
+- Removed the duplicated review protocol from `GEMINI.md`.
+
 ## [4.6.0] - 2026-12-05
 
 ### 🛠️ Tooling
