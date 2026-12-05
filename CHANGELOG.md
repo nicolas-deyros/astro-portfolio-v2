@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🐛 Fixes
 
+- The admin page load test allows 10 seconds instead of 3, because dev server timing varies.
 - The heading hierarchy test ignores `#` comments inside fenced code blocks.
 
 ### 🔒 Security
