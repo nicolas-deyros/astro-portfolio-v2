@@ -125,6 +125,24 @@ npm run test:integration
 npm run test:coverage
 ```
 
+### Agent Harness
+
+| File                          | Purpose                                                           |
+| ----------------------------- | ----------------------------------------------------------------- |
+| `tools/verify-repo.sh`        | Runs the type check and critical tests with an in-memory database |
+| `tools/adv-review.sh`         | Runs two reviewers and an optional judge (`agy`) in worktrees     |
+| `tools/adv-review-watch.sh`   | Reviews new commits on local branches                             |
+| `tools/adv-review-pending.sh` | Lists and resolves pending verdicts                               |
+| `scripts/setup-worktree.sh`   | Loads Node and links or installs `node_modules`                   |
+| `.agents/review-config.sh`    | Verification command, isolation rules, and reviewer focus         |
+| `.agents/hooks.json`          | Antigravity session hooks                                         |
+
+Git ignores `.agents/skills/`. Copy the skills from the `agent-harness` repository on each machine.
+
+In a worktree where you run the full test suite, run `npm ci`. With a linked `node_modules`, the React islands do not hydrate on the dev server and admin tests fail. The suite needs Node 22.23.4 or later.
+
+Reviewer isolation and its limits are described in [`SECURITY.md`](../SECURITY.md).
+
 ## 📁 Project Structure
 
 ### Root Directory Organization

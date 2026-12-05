@@ -54,6 +54,7 @@ npm run preview      # Preview production build
 npm test             # Run test suite
 npm run lint         # Run all linters
 npm run format       # Format code with Prettier
+./tools/verify-repo.sh  # Type check and critical tests against an in-memory database
 ```
 
 ## 🛠️ Tech Stack

@@ -86,7 +86,8 @@ Centralized in `src/middleware.ts`:
 - `docs/` — Technical documentation
 - `config/` — ESLint, Prettier, Vitest, CSpell, textlint configs
 - `.agents/` — Skill definitions
-- `tools/` — Custom CLI scripts (git-start, session-init, docs-sync, git-flow, adv-review)
+- `tools/` — Custom CLI scripts (git-start, session-init, docs-sync, git-flow, adv-review, verify-repo)
+- `scripts/` — `setup-worktree.sh`: loads Node and links or installs `node_modules` in a worktree
 
 ## Commands
 
@@ -156,6 +157,8 @@ npm run session:init -- --upgrade        # Same, plus deps:upgrade (dedicated de
 npm run git:start <branch-name> "<desc>" # Create feature branch + Draft PR
 npm run review:adv -- <branch> [base]    # Run parallel adversarial review in detached worktrees (--wip, --judge)
 npm run review:adv:watch -- --once       # Scan local branches for new commits and auto-run adversarial review
+./tools/verify-repo.sh                   # Harness check (command in .agents/review-config.sh)
+./tools/adv-review-pending.sh            # List pending review verdicts
 npm run docs:sync                        # Sync documentation and changelog
 npm run git:ship                         # Full check + ship (PR ready + auto-merge)
 ```
