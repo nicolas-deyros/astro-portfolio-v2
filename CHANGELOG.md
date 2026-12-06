@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.3] - 2026-12-06
+
+### 🐛 Fixes
+
+- `adv-review-pending.sh` counts tables with single-dash separators, without outer pipes, and with statuses like `Accepted (High)`, and ignores tables inside fenced code blocks.
+- `adv-review-pending.sh --resolve <name>` prefers the run directory over a local path with the same name.
+- `adv-review.sh` survives a branch that replaces `CLAUDE.md`, `.agents/hooks.json`, `.env.local` or the review database with a directory, or ships a dangling `node_modules` symlink.
+- The Stop hook allows a JSON payload that is not an object instead of printing a Python traceback.
+- `setup-worktree.sh` no longer links `node_modules` when only one side has a `package-lock.json`.
+- The heading hierarchy test handles fenced code blocks with four or more backticks and unterminated fences.
+
 ## [4.6.2] - 2026-12-06
 
 ### 🔒 Security

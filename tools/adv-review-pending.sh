@@ -67,15 +67,37 @@ text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
 lines = text.splitlines()
 
 def split_row(line: str):
+    # GFM tables may omit the outer pipes, but a row always has at least one pipe
     s = line.strip()
-    if not (s.startswith("|") and s.endswith("|")):
+    if "|" not in s:
         return None
-    # Split unescaped pipes inside outer pipes
-    cells = [c.strip() for c in re.split(r"(?<!\\)\|", s[1:-1])]
-    return cells
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", s)]
 
 def is_separator(cells) -> bool:
-    return bool(cells) and all(re.fullmatch(r":?-{2,}:?", c) for c in cells)
+    return bool(cells) and all(re.fullmatch(r":?-+:?", c) for c in cells)
+
+def mask_fences(lines):
+    # Tables inside fenced code blocks are examples, not findings
+    out, fence = [], None
+    for line in lines:
+        m = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+                out.append("")
+                continue
+            out.append(line)
+        else:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip().strip(fence[0]):
+                fence = None
+            out.append("")
+    return out
+
+lines = mask_fences(lines)
 
 accepted = 0
 i = 0
@@ -94,8 +116,7 @@ while i < len(lines):
                 if not row:
                     break
                 if status_idx is not None and status_idx < len(row):
-                    norm = re.sub(r"^[^a-zA-Z]+|[^a-zA-Z]+$", "", row[status_idx])
-                    if norm.lower() == "accepted":
+                    if re.match(r"^[^a-zA-Z]*accepted\b", row[status_idx], re.IGNORECASE):
                         accepted += 1
                 i += 1
             continue
@@ -116,15 +137,21 @@ if [[ "$MODE" == "resolve" ]]; then
 	fi
 	CANON_REVIEW_DIR="$(cd "$REVIEW_DIR" && pwd -P)"
 
+	# A run directory wins over a local path of the same name; any existing path only feeds the error below
 	candidate=""
-	for probe in \
-		"$RESOLVE_TARGET" \
-		"${MAIN_REPO_ROOT}/${RESOLVE_TARGET}" \
-		"${REVIEW_DIR}/${RESOLVE_TARGET}"; do
-		if [[ -e "$probe" ]]; then
-			candidate="$probe"
-			break
-		fi
+	for strict in true false; do
+		for probe in \
+			"$RESOLVE_TARGET" \
+			"${MAIN_REPO_ROOT}/${RESOLVE_TARGET}" \
+			"${REVIEW_DIR}/${RESOLVE_TARGET}"; do
+			if [[ "$strict" == true && ! -f "$probe/verdict.md" && ! ( -f "$probe" && "$(basename "$probe")" == verdict.md ) ]]; then
+				continue
+			fi
+			if [[ -e "$probe" ]]; then
+				candidate="$probe"
+				break 2
+			fi
+		done
 	done
 
 	if [[ -z "$candidate" ]]; then

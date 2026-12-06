@@ -113,7 +113,8 @@ _setup_worktree_ensure_node_modules() {
 
 		if [[ -n "$main_root" && "$main_root" != "$worktree_real" && -d "$main_root/node_modules" ]]; then
 			local lock_matches=1
-			if [[ -f "$worktree_root/package-lock.json" && -f "$main_root/package-lock.json" ]]; then
+			# Same lockfile on both sides, or none on either: a lockfile on one side only means the dependencies differ
+			if [[ -f "$worktree_root/package-lock.json" || -f "$main_root/package-lock.json" ]]; then
 				if ! cmp -s "$worktree_root/package-lock.json" "$main_root/package-lock.json"; then
 					lock_matches=0
 				fi

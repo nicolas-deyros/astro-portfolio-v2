@@ -73,6 +73,8 @@ try:
     data = json.loads(os.environ.get("HOOK_PAYLOAD") or "{}")
 except Exception:
     data = {}
+if not isinstance(data, dict):
+    data = {}
 reason = str(data.get("terminationReason") or "")
 def flag(k):
     v = data.get(k)
@@ -86,6 +88,7 @@ PY
 		HOOK_PAYLOAD="$payload" node -e '
 			let data = {};
 			try { data = JSON.parse(process.env.HOOK_PAYLOAD || "{}"); } catch {}
+			if (typeof data !== "object" || data === null || Array.isArray(data)) data = {}
 			const reason = String(data.terminationReason || "");
 			const on = (k) => data[k] && data[k] !== "false";
 			const cont = on("continuationActive") || on("continuation_active") || on("stop_hook_active") || Number(data.executionNum) > 0 ? "true" : "false";
