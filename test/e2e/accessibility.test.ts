@@ -126,7 +126,7 @@ describe('Accessibility Tests', () => {
 				const headingPattern = /^(#{1,6})\s+(.+)$/gm
 				// `# comment` lines inside fenced code blocks are not headings
 				const prose = post.content.replace(
-					/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm,
+					/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm,
 					'',
 				)
 				const matches = [...prose.matchAll(headingPattern)]

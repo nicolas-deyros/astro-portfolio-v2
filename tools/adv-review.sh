@@ -209,6 +209,22 @@ trap cleanup EXIT INT TERM
 
 # The reviewed branch must not instruct its own reviewer: agent config comes from the base commit.
 # Its changes to these files are still visible in the diff.
+# Removes whatever the reviewed branch put at a path (file, directory, symlink), never following a symlink out of the worktree
+clear_path() {
+	local cur="$1" part
+	local -a parts
+	IFS=/ read -ra parts <<<"$2"
+	for part in "${parts[@]}"; do
+		cur="$cur/$part"
+		if [[ -L "$cur" ]]; then
+			rm -f -- "$cur"
+			return 0
+		fi
+		[[ -e "$cur" ]] || return 0
+	done
+	rm -rf -- "$cur"
+}
+
 use_base_instructions() {
 	local wt_path="$1" path
 	local pattern='(^|/)(\.agents|\.claude|\.gemini)(/|$)|(^|/)(AGENTS|CLAUDE|GEMINI)\.md$'
@@ -220,12 +236,15 @@ use_base_instructions() {
 	done < <(git -C "$wt_path" ls-files --cached --others -z | grep -zE "$pattern" || true)
 
 	mapfile -d '' trusted < <(git -C "$REPO_ROOT" ls-tree -r -z --name-only "$BASE_COMMIT" | grep -zE "$pattern" || true)
+	for path in "${trusted[@]}"; do
+		clear_path "$wt_path" "$path"
+	done
 	if (( ${#trusted[@]} )); then
 		git -C "$REPO_ROOT" archive "$BASE_COMMIT" -- "${trusted[@]}" | tar -x -C "$wt_path"
 	fi
 
 	# agy runs hooks.json on the host, so review sessions get none at all
-	rm -f -- "$wt_path/.agents/hooks.json"
+	clear_path "$wt_path" .agents/hooks.json
 }
 
 setup_worktree() {
@@ -249,13 +268,15 @@ setup_worktree() {
 	use_base_instructions "$wt_path"
 
 	# Link dependencies only: scripts from the reviewed branch must never run on the host, outside the sandbox
-	if [[ -d "$REPO_ROOT/node_modules" && ! -e "$wt_path/node_modules" ]]; then
+	if [[ -d "$REPO_ROOT/node_modules" ]]; then
+		clear_path "$wt_path" node_modules
 		ln -s "$REPO_ROOT/node_modules" "$wt_path/node_modules"
 	fi
 
 	# Each worktree gets a disposable DB copy and its own port. Remove first: the reviewed
 	# branch could ship these paths as symlinks pointing at host files.
-	rm -f -- "$wt_path/.env.local" "$wt_path/$db_name"
+	clear_path "$wt_path" .env.local
+	clear_path "$wt_path" "$db_name"
 	if [[ -f "$REPO_ROOT/local.db" ]]; then
 		cp "$REPO_ROOT/local.db" "$wt_path/$db_name"
 	fi
