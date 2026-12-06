@@ -19,6 +19,11 @@ _setup_worktree_json_escape() {
 	s="${s//$'\n'/\\n}"
 	s="${s//$'\r'/\\r}"
 	s="${s//$'\t'/\\t}"
+	local i ch
+	for i in {1..31}; do
+		printf -v ch "\\x$(printf '%02x' "$i")"
+		s="${s//$ch/$(printf '\\u%04x' "$i")}"
+	done
 	printf '%s' "$s"
 }
 
@@ -36,8 +41,19 @@ _setup_worktree_init_node() {
 		set +u
 		# shellcheck disable=SC1091
 		. "$NVM_DIR/nvm.sh" >/dev/null 2>&1 || true
+		# The nvm-selected node must come before any older node already in PATH
+		if [[ -n "${NVM_BIN:-}" && -x "$NVM_BIN/node" ]]; then
+			export PATH="$NVM_BIN:$PATH"
+		fi
+		# nvm reads .nvmrc from the current directory, which is not necessarily the worktree
 		if [[ -f "$worktree_root/.nvmrc" ]] && command -v nvm >/dev/null 2>&1; then
-			nvm use --silent >/dev/null 2>&1 || true
+			(cd "$worktree_root" && nvm use --silent >/dev/null 2>&1) || true
+			# nvm use ran in a subshell: resolve the version it picked and put it first in PATH
+			local nvmrc_ver
+			nvmrc_ver="$(cd "$worktree_root" && nvm version "$(cat .nvmrc)" 2>/dev/null)" || nvmrc_ver=""
+			if [[ -n "$nvmrc_ver" && "$nvmrc_ver" != "N/A" && -x "$NVM_DIR/versions/node/$nvmrc_ver/bin/node" ]]; then
+				export PATH="$NVM_DIR/versions/node/$nvmrc_ver/bin:$PATH"
+			fi
 		fi
 		[[ $had_u -eq 1 ]] && set -u
 	fi
