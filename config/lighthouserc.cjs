@@ -10,7 +10,9 @@ if (
 	parsed.port ||
 	parsed.username ||
 	parsed.password ||
-	!/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+vercel\.app$/.test(parsed.hostname)
+	// RFC 1123: labels up to 63 characters, hostnames up to 253
+	parsed.hostname.length > 253 ||
+	!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+vercel\.app$/.test(parsed.hostname)
 ) {
 	throw new Error(
 		`PREVIEW_URL must be an https://*.vercel.app deployment, got ${JSON.stringify(preview)}`,

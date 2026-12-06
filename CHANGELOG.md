@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.5] - 2026-12-06
+
+### 🔒 Security
+
+- `.claude/settings.json` denies `git push` with bundles of the short flags `-f` and `-d` (`-vf`, `-qf`, `-uvf`, `-4f`, `-6f`, `-nf`, `-vd`, `-qd`, `-ud`, and similar), which forced a push or deleted a remote branch without matching a rule.
+- `config/lighthouserc.cjs` rejects preview hostnames with a label over 63 characters or a total over 253.
+
+### 📚 Documentation
+
+- `SECURITY.md` states that there is no `allow` rule for `git push`: it runs without a prompt in auto mode and asks in the default mode.
+
 ## [4.6.4] - 2026-12-06
 
 ### 🔒 Security
