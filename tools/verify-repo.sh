@@ -45,6 +45,9 @@ REPO_ROOT="$(git -C "$SCRIPT_DIR/.." rev-parse --show-toplevel 2>/dev/null || (c
 REPO_NAME="$(basename "$REPO_ROOT")"
 cd "$REPO_ROOT"
 
+# The SessionStart message mentions verify-repo.sh; the Stop hook must not count it as proof of a run
+SESSION_MSG_PREFIX="Repository verification active"
+
 # --- JSON helpers (portable across python3, node, jq, or pure bash) ---
 json_escape() {
 	local s="$1"
@@ -53,6 +56,11 @@ json_escape() {
 	s="${s//$'\n'/\\n}"
 	s="${s//$'\r'/\\r}"
 	s="${s//$'\t'/\\t}"
+	local i ch
+	for i in {1..31}; do
+		printf -v ch "\\x$(printf '%02x' "$i")"
+		s="${s//$ch/$(printf '\\u%04x' "$i")}"
+	done
 	printf '%s' "$s"
 }
 
@@ -66,7 +74,10 @@ try:
 except Exception:
     data = {}
 reason = str(data.get("terminationReason") or "")
-cont = "true" if data.get("continuationActive") else "false"
+def flag(k):
+    v = data.get(k)
+    return bool(v) and v != "false"
+cont = "true" if (flag("continuationActive") or flag("continuation_active") or flag("stop_hook_active") or (isinstance(data.get("executionNum"), int) and data["executionNum"] > 0)) else "false"
 transcript = str(data.get("transcriptPath") or "")
 print(f"{reason}\t{cont}\t{transcript}")
 PY
@@ -76,13 +87,14 @@ PY
 			let data = {};
 			try { data = JSON.parse(process.env.HOOK_PAYLOAD || "{}"); } catch {}
 			const reason = String(data.terminationReason || "");
-			const cont = data.continuationActive ? "true" : "false";
+			const on = (k) => data[k] && data[k] !== "false";
+			const cont = on("continuationActive") || on("continuation_active") || on("stop_hook_active") || Number(data.executionNum) > 0 ? "true" : "false";
 			const transcript = String(data.transcriptPath || "");
 			console.log(`${reason}\t${cont}\t${transcript}`);
 		'
 		return 0
 	elif command -v jq >/dev/null 2>&1; then
-		printf '%s' "$payload" | jq -r '[(.terminationReason // ""), (if .continuationActive then "true" else "false" end), (.transcriptPath // "")] | @tsv' 2>/dev/null || printf '\tfalse\t\n'
+		printf '%s' "$payload" | jq -r '[(.terminationReason // ""), (if (.continuationActive or .continuation_active or .stop_hook_active or ((.executionNum // 0) | (type == "number" and . > 0))) then "true" else "false" end), (.transcriptPath // "")] | @tsv' 2>/dev/null || printf '\tfalse\t\n'
 		return 0
 	fi
 	return 1
@@ -96,7 +108,7 @@ if [[ "$MODE" == "hook-session-start" ]]; then
 		echo '{}'
 		exit 0
 	fi
-	MSG="Repository verification active (${REPO_NAME}): Before finishing any code change, verify git state directly and run ./tools/verify-repo.sh to confirm tests pass."
+	MSG="${SESSION_MSG_PREFIX} (${REPO_NAME}): Before finishing any code change, verify git state directly and run ./tools/verify-repo.sh to confirm tests pass."
 	if [[ -f "$REPO_ROOT/.agents/review-config.sh" ]]; then
 		# shellcheck disable=SC1091
 		source "$REPO_ROOT/.agents/review-config.sh"
@@ -251,8 +263,8 @@ ${TRUNCATED_ERR}"
 	# If the tree has changes and a transcript exists, check the agent actually ran verification/tests.
 	# A clean tree was still verified above, since the session may have committed its changes.
 	if [[ -n "$(git status --porcelain)" && -n "$TRANSCRIPT_PATH" && -f "$TRANSCRIPT_PATH" ]]; then
-		if ! grep -Eq 'verify-repo\.sh|npm test|pytest|cargo test' "$TRANSCRIPT_PATH" 2>/dev/null \
-			&& ! grep -Fq "$TEST_CMD" "$TRANSCRIPT_PATH" 2>/dev/null; then
+		if ! { grep -Fv "$SESSION_MSG_PREFIX" "$TRANSCRIPT_PATH" 2>/dev/null | grep -Eq 'verify-repo\.sh|npm test|pytest|cargo test'; } \
+			&& ! { grep -Fv "$SESSION_MSG_PREFIX" "$TRANSCRIPT_PATH" 2>/dev/null | grep -Fq "$TEST_CMD"; }; then
 			echo '{"decision":"continue","reason":"Before finishing, run ./tools/verify-repo.sh so your answer is grounded in verified git state and test results."}'
 			exit 0
 		fi

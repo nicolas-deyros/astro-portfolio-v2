@@ -110,21 +110,8 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 REPO_NAME="$(basename "$REPO_ROOT")"
 PARENT_DIR="$(dirname "$REPO_ROOT")"
 
-# Initialize Node/NVM environment in current shell only for Node repos
-if [[ -f "$REPO_ROOT/package.json" && -f "$REPO_ROOT/scripts/setup-worktree.sh" ]]; then
-	# shellcheck disable=SC1091
-	source "$REPO_ROOT/scripts/setup-worktree.sh" --quiet || true
-fi
-
-# Load project-specific review rules if present, with generic fallbacks
-if [[ -f "$REPO_ROOT/.agents/review-config.sh" ]]; then
-	# shellcheck disable=SC1091
-	source "$REPO_ROOT/.agents/review-config.sh"
-fi
-: "${HARNESS_TEST_CMD:=./tools/verify-repo.sh (or ./scripts/setup-worktree.sh -- npm test)}"
-: "${HARNESS_ISOLATION_RULES:=isolate any filesystem, database, config, or network side effects inside temporary directories (e.g. mktemp -d). Never touch real user config/data directories or system services.}"
-: "${HARNESS_REVIEWER_1_FOCUS:=Focus aggressively on core logic, input validation, boundary conditions, concurrency/state corruption, and security vulnerabilities in the changed production code.}"
-: "${HARNESS_REVIEWER_2_FOCUS:=Focus aggressively on hollow or brittle tests, missing negative/error-path coverage, resource leaks, error-handling gaps, and UX/CLI/state synchronization bugs in the changed code and tests.}"
+# Verdicts belong to the main checkout even when this runs from a linked worktree
+MAIN_ROOT="$(cd "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
 
 # Auto-detect default base branch if omitted
 if [[ -z "$BASE_REF" ]]; then
@@ -156,6 +143,32 @@ if [[ -n "$WIP_DIR" ]]; then
 	TARGET_COMMIT="$(git -C "$WIP_DIR" rev-parse HEAD)"
 fi
 
+# Shell code that runs on the host comes from the base commit, never from the reviewed branch,
+# even when that branch is the one checked out here.
+TRUSTED_DIR="$(mktemp -d)"
+trap 'rm -rf "$TRUSTED_DIR"' EXIT
+trusted_source() {
+	local rel="$1"
+	git -C "$REPO_ROOT" cat-file -e "$BASE_COMMIT:$rel" 2>/dev/null || return 1
+	mkdir -p "$TRUSTED_DIR/$(dirname "$rel")"
+	git -C "$REPO_ROOT" show "$BASE_COMMIT:$rel" >"$TRUSTED_DIR/$rel"
+	# shellcheck disable=SC1090
+	source "$TRUSTED_DIR/$rel" "${@:2}"
+}
+
+# Initialize Node/NVM environment in current shell only for Node repos
+if [[ -f "$REPO_ROOT/package.json" ]]; then
+	cd "$REPO_ROOT"
+	trusted_source scripts/setup-worktree.sh --quiet || true
+fi
+
+# Load project-specific review rules if present, with generic fallbacks
+trusted_source .agents/review-config.sh || true
+: "${HARNESS_TEST_CMD:=./tools/verify-repo.sh (or ./scripts/setup-worktree.sh -- npm test)}"
+: "${HARNESS_ISOLATION_RULES:=isolate any filesystem, database, config, or network side effects inside temporary directories (e.g. mktemp -d). Never touch real user config/data directories or system services.}"
+: "${HARNESS_REVIEWER_1_FOCUS:=Focus aggressively on core logic, input validation, boundary conditions, concurrency/state corruption, and security vulnerabilities in the changed production code.}"
+: "${HARNESS_REVIEWER_2_FOCUS:=Focus aggressively on hollow or brittle tests, missing negative/error-path coverage, resource leaks, error-handling gaps, and UX/CLI/state synchronization bugs in the changed code and tests.}"
+
 # Verify there is something to review
 DIFF_STAT="$(git -C "$REPO_ROOT" diff --stat "${BASE_COMMIT}...${TARGET_COMMIT}")"
 if [[ -z "$DIFF_STAT" && -z "$WIP_DIR" ]]; then
@@ -166,7 +179,7 @@ fi
 # Prepare report directory (gitignored under .claude/adversarial-review/)
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)-$$"
 BRANCH_SLUG="$(printf '%s' "$TARGET_REF" | tr '/: ' '---' | tr -cd 'a-zA-Z0-9._-')"
-RUN_DIR="$REPO_ROOT/.claude/adversarial-review/${BRANCH_SLUG}-${TIMESTAMP}"
+RUN_DIR="$MAIN_ROOT/.claude/adversarial-review/${BRANCH_SLUG}-${TIMESTAMP}"
 mkdir -p "$RUN_DIR"
 
 EXT="$OUTPUT_FORMAT"
@@ -176,12 +189,14 @@ VERDICT_FILE="$RUN_DIR/verdict.md"
 LOG_1_FILE="$RUN_DIR/review-1.stderr.log"
 LOG_2_FILE="$RUN_DIR/review-2.stderr.log"
 WIP_PATCH_FILE="$RUN_DIR/wip.patch"
+WIP_FULL_PATCH_FILE="$RUN_DIR/wip-full.patch"
 
 WT_1="${PARENT_DIR}/${REPO_NAME}-review-1-${TIMESTAMP}"
 WT_2="${PARENT_DIR}/${REPO_NAME}-review-2-${TIMESTAMP}"
 WT_JUDGE="${PARENT_DIR}/${REPO_NAME}-review-judge-${TIMESTAMP}"
 
 cleanup() {
+	rm -rf "$TRUSTED_DIR"
 	local wt
 	for wt in "$WT_1" "$WT_2" "$WT_JUDGE"; do
 		if [[ -d "$wt" ]]; then
@@ -257,6 +272,13 @@ echo "[adv-review] Output : $RUN_DIR"
 
 if [[ -n "$WIP_DIR" ]]; then
 	git -C "$WIP_DIR" diff --binary HEAD > "$WIP_PATCH_FILE"
+	# Reviewer worktrees hide the agent config files, so hand them every uncommitted change as a patch,
+	# untracked files included. A temporary index keeps the author's own index untouched.
+	wip_index="$(mktemp -u)"
+	GIT_INDEX_FILE="$wip_index" git -C "$WIP_DIR" read-tree HEAD
+	GIT_INDEX_FILE="$wip_index" git -C "$WIP_DIR" add -A
+	GIT_INDEX_FILE="$wip_index" git -C "$WIP_DIR" diff --cached --binary HEAD > "$WIP_FULL_PATCH_FILE"
+	rm -f "$wip_index"
 fi
 
 # Tells the repo's agy hooks that these sessions are headless reviews
@@ -277,7 +299,7 @@ fi
 
 DIFF_CMD="git diff ${BASE_COMMIT}...HEAD"
 if [[ -n "$WIP_DIR" ]]; then
-	DIFF_CMD="git diff ${BASE_COMMIT}...HEAD AND git diff HEAD (plus any untracked files via git status --short)"
+	DIFF_CMD="git diff ${BASE_COMMIT}...HEAD AND read ${WIP_FULL_PATCH_FILE}, the complete uncommitted diff of the author, including changes to agent config files (CLAUDE.md, .agents/, .claude/) that are hidden from this worktree"
 fi
 
 COMMON_RULES="You are an independent adversarial code reviewer following the adversarial-review skill (Phase 1 and Phase 2 ONLY).
@@ -329,9 +351,9 @@ wait "$PID_2" || STATUS_2=$?
 echo "[adv-review] Reviewer 1 finished (exit $STATUS_1) -> $REVIEW_1_FILE"
 echo "[adv-review] Reviewer 2 finished (exit $STATUS_2) -> $REVIEW_2_FILE"
 
-# A judge with a missing report would write a verdict that reads like a clean bill
-if [[ "$RUN_JUDGE" == true ]] && [[ ! -s "$REVIEW_1_FILE" || ! -s "$REVIEW_2_FILE" ]]; then
-	echo "Error: Empty reviewer report (timeout?). Judge skipped. Check *.stderr.log in $RUN_DIR." >&2
+# A failed or empty report must never pass as a clean review, and a judge must not grade it
+if [[ "$STATUS_1" -ne 0 || "$STATUS_2" -ne 0 || ! -s "$REVIEW_1_FILE" || ! -s "$REVIEW_2_FILE" ]]; then
+	echo "Error: A reviewer failed or wrote an empty report (timeout?). Judge skipped. Check *.stderr.log in $RUN_DIR." >&2
 	exit 1
 fi
 
@@ -378,10 +400,6 @@ else
 	echo "  \"Actúa como Juez (Fase 3 de adversarial-review) usando $REVIEW_1_FILE y $REVIEW_2_FILE contra $TARGET_REF.\""
 fi
 
-if [[ "$STATUS_1" -ne 0 || "$STATUS_2" -ne 0 ]]; then
-	echo "Warning: One or more reviewers exited non-zero. Check *.stderr.log in $RUN_DIR." >&2
-	exit 1
-fi
 if [[ "$RUN_JUDGE" == true ]] && [[ "$JUDGE_STATUS" -ne 0 || ! -s "$VERDICT_FILE" ]]; then
 	echo "Error: Judge failed (exit $JUDGE_STATUS) or produced an empty verdict. Check $RUN_DIR/judge.stderr.log." >&2
 	exit 1

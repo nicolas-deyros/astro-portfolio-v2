@@ -85,7 +85,7 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 ## Adversarial Review Isolation
 
-`tools/adv-review.sh` runs reviewers in detached worktrees that take agent instructions from the base commit and load no hooks. Each worktree gets a disposable copy of `local.db`, and shell `TURSO_*` variables are unset. `.agents/review-config.sh` runs verification against an in-memory database. This is not a hard boundary: reviewers run `agy` with `--dangerously-skip-permissions`, and the rule against reading other env files is an instruction. Audit only your own branches.
+`tools/adv-review.sh` runs reviewers in detached worktrees that take agent instructions from the base commit and load no hooks. The shell code it runs on the host (`scripts/setup-worktree.sh`, `.agents/review-config.sh`) also comes from the base commit, so a reviewed branch cannot run its own code, even when it is checked out. Each worktree gets a disposable copy of `local.db`, and shell `TURSO_*` variables are unset. `.agents/review-config.sh` runs verification against an in-memory database. This is not a hard boundary: reviewers run `agy` with `--dangerously-skip-permissions`, and the rule against reading other env files is an instruction. Audit only your own branches.
 
 ---
 
