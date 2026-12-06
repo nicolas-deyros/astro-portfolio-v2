@@ -141,7 +141,7 @@ Git ignores `.agents/skills/`. Copy the skills from the `agent-harness` reposito
 
 In a worktree where you run the full test suite, run `npm ci`. With a linked `node_modules`, the React islands do not hydrate on the dev server and admin tests fail. The suite needs Node 22.23.4 or later.
 
-Reviewer isolation and its limits are described in [`SECURITY.md`](../SECURITY.md).
+`adv-review.sh` always writes verdicts to the main checkout, and loads `scripts/setup-worktree.sh` and `.agents/review-config.sh` from the base commit: commit changes to them to the base branch before they apply to a review. Reviewer isolation and its limits are described in [`SECURITY.md`](../SECURITY.md).
 
 ## 📁 Project Structure
 

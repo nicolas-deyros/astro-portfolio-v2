@@ -342,7 +342,7 @@ When the user approves:
 6. `./tools/adv-review-pending.sh --resolve .claude/adversarial-review/<folder>`
 
 - Audit only your own branches: never bring third-party branches into this repository. The watcher audits every local branch, and `agy` reads and runs that code on this machine.
-- Review worktrees take agent instructions from the base commit and load no hooks.
+- Review worktrees take agent instructions from the base commit and load no hooks. The shell scripts `adv-review.sh` sources (`setup-worktree.sh`, `review-config.sh`) also come from the base commit.
 - Agree on a cutoff before re-auditing: each audit of the fixes can raise new findings.
 
 <!-- agent-harness:end -->

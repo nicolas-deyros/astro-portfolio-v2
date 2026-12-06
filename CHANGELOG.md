@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.2] - 2026-12-06
+
+### 🔒 Security
+
+- `tools/adv-review.sh` loads `scripts/setup-worktree.sh` and `.agents/review-config.sh` from the base commit. Before, it ran them from the working tree, so a reviewed branch that was checked out ran its own shell code on the host.
+
+### 🐛 Fixes
+
+- Verdicts are written to the main checkout, also when the review runs from a linked worktree.
+- `--wip` writes `wip-full.patch` with every uncommitted change, including agent config files that reviewers do not see in their worktree.
+- A reviewer that fails or writes an empty report stops the run, with or without `--judge`.
+- `setup-worktree.sh` puts the nvm node before any older node in `PATH`, and reads `.nvmrc` from the worktree.
+- The Stop hook in `verify-repo.sh` ignores the SessionStart message when it looks for a verification run, escapes control characters in its JSON, and treats `executionNum`, `continuation_active` and `stop_hook_active` as a continuation pass.
+
 ## [4.6.1] - 2026-12-05
 
 ### 📚 Documentation
