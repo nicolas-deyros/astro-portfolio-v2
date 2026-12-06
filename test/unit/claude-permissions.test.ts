@@ -36,6 +36,17 @@ describe('Claude Code push rules', () => {
 		'git push origin -d feat',
 		'git push origin feat -d',
 		'git push origin :feat',
+		'git push -vf origin feat',
+		'git push -qf origin feat',
+		'git push -uvf origin feat',
+		'git push -4f origin feat',
+		'git push -6f origin feat',
+		'git push -nf origin feat',
+		'git push -vd origin feat',
+		'git push -qd origin feat',
+		'git push -ud origin feat',
+		'git push origin -vf feat',
+		'git push origin feat -qd',
 	])('denies %s', command => {
 		expect(deny.some(rule => matches(rule, command))).toBe(true)
 	})
@@ -47,6 +58,9 @@ describe('Claude Code push rules', () => {
 		'git push origin HEAD:feat',
 		'git push --dry-run origin HEAD:feat',
 		'git push origin fix/add-d-flag',
+		'git push -v origin feat',
+		'git push -q origin fix/add-f-flag',
+		'git push -u origin feature/fast',
 	])('neither denies nor asks for %s', command => {
 		expect([...deny, ...ask].filter(rule => matches(rule, command))).toEqual([])
 	})
