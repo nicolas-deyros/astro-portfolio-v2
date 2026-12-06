@@ -48,6 +48,16 @@ cd "$REPO_ROOT"
 # The SessionStart message mentions verify-repo.sh; the Stop hook must not count it as proof of a run
 SESSION_MSG_PREFIX="Repository verification active"
 
+# Injected session messages mention verify-repo.sh and npm test: they are not proof of a run.
+# One awk pass: a grep pipeline would die of SIGPIPE under pipefail on big transcripts.
+transcript_shows_verification() {
+	TEST_CMD_PATTERN="$TEST_CMD" SESSION_PREFIX="$SESSION_MSG_PREFIX" awk '
+		index($0, ENVIRON["SESSION_PREFIX"]) || index(tolower($0), "worktree dev environment") { next }
+		/verify-repo\.sh|npm test|pytest|cargo test/ { found = 1 }
+		ENVIRON["TEST_CMD_PATTERN"] != "" && index($0, ENVIRON["TEST_CMD_PATTERN"]) { found = 1 }
+		END { exit !found }' "$1" 2>/dev/null
+}
+
 # --- JSON helpers (portable across python3, node, jq, or pure bash) ---
 json_escape() {
 	local s="$1"
@@ -266,8 +276,7 @@ ${TRUNCATED_ERR}"
 	# If the tree has changes and a transcript exists, check the agent actually ran verification/tests.
 	# A clean tree was still verified above, since the session may have committed its changes.
 	if [[ -n "$(git status --porcelain)" && -n "$TRANSCRIPT_PATH" && -f "$TRANSCRIPT_PATH" ]]; then
-		if ! { grep -Fv "$SESSION_MSG_PREFIX" "$TRANSCRIPT_PATH" 2>/dev/null | grep -Eq 'verify-repo\.sh|npm test|pytest|cargo test'; } \
-			&& ! { grep -Fv "$SESSION_MSG_PREFIX" "$TRANSCRIPT_PATH" 2>/dev/null | grep -Fq "$TEST_CMD"; }; then
+		if ! transcript_shows_verification "$TRANSCRIPT_PATH"; then
 			echo '{"decision":"continue","reason":"Before finishing, run ./tools/verify-repo.sh so your answer is grounded in verified git state and test results."}'
 			exit 0
 		fi

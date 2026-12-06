@@ -159,7 +159,8 @@ trusted_source() {
 # Initialize Node/NVM environment in current shell only for Node repos
 if [[ -f "$REPO_ROOT/package.json" ]]; then
 	cd "$REPO_ROOT"
-	trusted_source scripts/setup-worktree.sh --quiet || true
+	# --node-only: npm ci would run the reviewed branch's lifecycle scripts on the host
+	trusted_source scripts/setup-worktree.sh --quiet --node-only || true
 fi
 
 # Load project-specific review rules if present, with generic fallbacks

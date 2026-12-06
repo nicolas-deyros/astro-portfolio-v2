@@ -367,6 +367,18 @@ Comments that restate what the code does (violates clean-code "no obvious commen
 
 ---
 
+## 🔧 Low — Agent Harness (open after the third audit)
+
+Reproduced on master in v4.6.3. Left open on purpose: the audit cutoff was agreed after v4.6.4.
+
+### ISSUE-35: Harness Stop Hook and `--wip` Edge Cases
+
+- `tools/verify-repo.sh` with only `jq` available treats `"false"`, `0` and `""` in `continuationActive` as true, and the `python3`, `node` and `jq` parsers disagree on `executionNum` types.
+- `tools/adv-review.sh --wip` loses files added with `git add -f` (ignored paths) from `wip-full.patch`, uses `mktemp -u` for its temporary index, and `cleanup` never removes it.
+- `tools/adv-review.sh --wip --judge` does not give the judge the path of `wip-full.patch`.
+
+---
+
 ## Priority Order
 
 ### Quick Wins (≤2 hours total)
