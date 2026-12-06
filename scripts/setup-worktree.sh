@@ -149,6 +149,7 @@ _setup_worktree_ensure_node_modules() {
 _setup_worktree_main() {
 	local mode="setup"
 	local quiet=0
+	local node_only=0
 	local -a cmd=()
 
 	while [[ $# -gt 0 ]]; do
@@ -162,6 +163,10 @@ _setup_worktree_main() {
 				quiet=1
 				shift
 				;;
+			--node-only)
+				node_only=1
+				shift
+				;;
 			-h|--help)
 				cat <<'EOF'
 Usage:
@@ -169,6 +174,7 @@ Usage:
   ./scripts/setup-worktree.sh -- <cmd...>     Initialize environment and exec <cmd...>
   source ./scripts/setup-worktree.sh          Load Node (NVM) into current shell and ensure node_modules
   ./scripts/setup-worktree.sh --hook          Antigravity SessionStart hook mode (JSON stdin/stdout)
+  ./scripts/setup-worktree.sh --node-only     Load Node only: never link or install node_modules
 EOF
 				return 0
 				;;
@@ -221,7 +227,9 @@ EOF
 	local node_ok=1
 	local nm_ok=1
 	_setup_worktree_init_node "$worktree_root" "$quiet" || node_ok=0
-	if [[ "$node_ok" -eq 1 ]]; then
+	if [[ "$node_only" -eq 1 ]]; then
+		SETUP_NM_STATUS="skipped (--node-only)"
+	elif [[ "$node_ok" -eq 1 ]]; then
 		_setup_worktree_ensure_node_modules "$worktree_root" "$quiet" || nm_ok=0
 	fi
 

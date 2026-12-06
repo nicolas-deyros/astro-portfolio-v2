@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.4] - 2026-12-06
+
+### 🔒 Security
+
+- `tools/adv-review.sh` loads Node only (`setup-worktree.sh --node-only`). Before, loading the base `setup-worktree.sh` could run `npm ci` in the checked-out reviewed branch, which runs its lifecycle scripts on the host.
+
+### 🐛 Fixes
+
+- The Stop hook finds a verification run in transcripts over 64 KB (a grep pipeline died of SIGPIPE under `pipefail`).
+- The Stop hook ignores the `setup-worktree.sh --hook` message when it looks for a verification run.
+
 ## [4.6.3] - 2026-12-06
 
 ### 🐛 Fixes
