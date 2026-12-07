@@ -293,14 +293,15 @@ Comments that restate what the code does (violates clean-code "no obvious commen
 
 ## 🔴 Critical — SEO
 
-### ISSUE-28: No Canonical Tags
+### ISSUE-28: No Canonical Tags — ✅ Resolved
 
-|            |                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| **File**   | `src/components/Head.astro`                                                                       |
-| **Impact** | High — duplicate content from www/non-www, trailing slashes, query params splits ranking signals. |
-| **Fix**    | Add `canonical` prop to `<SEO>` component using `Astro.url`.                                      |
-| **Effort** | Low (15 minutes)                                                                                  |
+|            |                                                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| **File**   | `src/components/Head.astro`                                                                                      |
+| **Impact** | High — duplicate content from www/non-www, trailing slashes, query params splits ranking signals.                |
+| **Fix**    | Add `canonical` prop to `<SEO>` component using `Astro.url`.                                                     |
+| **Effort** | Low (15 minutes)                                                                                                 |
+| **Status** | Resolved: canonical added in PR #39; v4.6.7 adds the trailing slash so `/contact` and `/contact/` share one URL. |
 
 ### ISSUE-29: No Structured Data (JSON-LD)
 
@@ -383,7 +384,7 @@ Reproduced on master in v4.6.3. Left open on purpose: the audit cutoff was agree
 
 ### Quick Wins (≤2 hours total)
 
-~~ISSUE-07, 08, 09, 10~~, 11, 12 (clean code), ~~ISSUE-15~~, 16, 17, 20 (error handling), ISSUE-22, 26 (API design), ISSUE-28, 32, 33 (SEO)
+~~ISSUE-07, 08, 09, 10~~, 11, 12 (clean code), ~~ISSUE-15~~, 16, 17, 20 (error handling), ISSUE-22, 26 (API design), ~~ISSUE-28~~, 32, 33 (SEO)
 
 ### Medium Effort (2-4 hours each)
 
