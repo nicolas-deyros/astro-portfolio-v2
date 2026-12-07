@@ -67,7 +67,8 @@ text = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
 lines = text.splitlines()
 
 def split_row(line: str):
-    # GFM tables may omit the outer pipes, but a row always has at least one pipe
+    # GFM tables may omit the outer pipes, but a row always has at least one pipe.
+    # Like GitHub, a pipe after any backslash is cell text: C:\\| does not end the cell.
     s = line.strip()
     if "|" not in s:
         return None
@@ -84,9 +85,11 @@ def mask_fences(lines):
     # Tables inside fenced code blocks are examples, not findings
     out, fence = [], None
     for line in lines:
-        m = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        # Any indent: fences inside list items are examples too
+        m = re.match(r"^[ \t]*(`{3,}|~{3,})", line)
         if fence is None:
-            if m:
+            # A backtick fence's info string cannot hold a backtick: that line is an inline code span
+            if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
                 fence = m.group(1)
                 out.append("")
                 continue
@@ -141,9 +144,9 @@ if [[ "$MODE" == "resolve" ]]; then
 	candidate=""
 	for strict in true false; do
 		for probe in \
+			"${REVIEW_DIR}/${RESOLVE_TARGET}" \
 			"$RESOLVE_TARGET" \
-			"${MAIN_REPO_ROOT}/${RESOLVE_TARGET}" \
-			"${REVIEW_DIR}/${RESOLVE_TARGET}"; do
+			"${MAIN_REPO_ROOT}/${RESOLVE_TARGET}"; do
 			if [[ "$strict" == true && ! -f "$probe/verdict.md" && ! ( -f "$probe" && "$(basename "$probe")" == verdict.md ) ]]; then
 				continue
 			fi

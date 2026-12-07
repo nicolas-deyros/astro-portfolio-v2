@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.6] - 2026-12-07
+
+### 🔒 Security
+
+- `.claude/settings.json` denies `git push` bundles that put `-f` or `-d` after any two of `u`, `v`, `q`, `n`, `4` and `6`, in any order (`-vuf`, `-qvd`, `-vvf`, `-4uf`). Before, only three orders were denied.
+
+### 🐛 Fixes
+
+- `tools/verify-repo.sh`: the Stop hook no longer takes the pending-verdict notice, which mentions `./tools/verify-repo.sh`, as proof that the agent ran the verification. A relative transcript path that contains `=` is now read as a file, not as an `awk` assignment.
+- `tools/adv-review.sh` loads Node when the base commit's `setup-worktree.sh` predates `--node-only`, with the copy next to the running script. Before, it failed with `Unknown option '--node-only'` and left Node unloaded.
+- `tools/adv-review-pending.sh`: a line that starts with an inline code span (three backticks, text, three backticks) no longer hides the rest of the verdict, and tables in fenced code blocks inside list items no longer count as findings. `--resolve <name>` picks the run directory over a local directory of the same name.
+- `test/e2e/accessibility.test.ts` strips fenced code blocks with `test/utils/stripCodeFences.ts`, which follows CommonMark: an inline code span is not a fence, and a mixed line such as three backticks then `~~~` does not close one.
+
+### 🧪 Tests
+
+- `test/unit/harness-scripts.test.ts` runs the harness scripts in throwaway Git repos. `test/unit/lighthouse-ci.test.ts` pins the 253 and 254-character hostname boundary.
+
 ## [4.6.5] - 2026-12-06
 
 ### 🔒 Security

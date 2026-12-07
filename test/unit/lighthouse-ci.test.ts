@@ -194,6 +194,8 @@ describe('Lighthouse CI configuration', () => {
 		'https://a.vercel.app',
 		'https://portfolio-git-fix-branch--team.vercel.app',
 		`https://${'a'.repeat(63)}.vercel.app`,
+		// 253 characters, the longest hostname DNS allows
+		`https://${('a'.repeat(63) + '.').repeat(3)}${'a'.repeat(50)}.vercel.app`,
 	])('accepts the preview URL %j', url => {
 		expect(loadConfig(url).collect.url[0]).toBe(`${url}/`)
 	})
@@ -223,6 +225,8 @@ describe('Lighthouse CI configuration', () => {
 		'https://user:pass@preview.vercel.app',
 		`https://${'a'.repeat(64)}.vercel.app`,
 		`https://${('a'.repeat(63) + '.').repeat(4)}vercel.app`,
+		// 254 characters
+		`https://${('a'.repeat(63) + '.').repeat(3)}${'a'.repeat(51)}.vercel.app`,
 	])('rejects the preview URL %j', url => {
 		expect(() => loadConfig(url)).toThrow('PREVIEW_URL must be')
 	})
