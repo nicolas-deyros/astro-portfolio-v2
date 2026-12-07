@@ -19,7 +19,22 @@ function matches(rule: string, command: string) {
 	return new RegExp(`^${source}$`).test(command)
 }
 
+// Every two-flag prefix of a force or delete bundle, in any order (-vuf, -vvd)
+const SHORT_FLAGS = ['u', 'v', 'q', '4', '6', 'n']
+const BUNDLES = SHORT_FLAGS.flatMap(a =>
+	SHORT_FLAGS.flatMap(b => ['f', 'd'].map(x => '-' + a + b + x)),
+)
+
 describe('Claude Code push rules', () => {
+	it.each(
+		BUNDLES.flatMap(b => [
+			'git push ' + b + ' origin feat',
+			'git push origin ' + b + ' feat',
+		]),
+	)('denies the bundle in %s', command => {
+		expect(deny.some(rule => matches(rule, command))).toBe(true)
+	})
+
 	it.each([
 		'git push --force origin feat',
 		'git push origin feat -f',

@@ -3,6 +3,8 @@ import matter from 'gray-matter'
 import { join } from 'path'
 import { beforeAll, describe, expect, it } from 'vitest'
 
+import { stripCodeFences } from '../utils/stripCodeFences'
+
 interface BlogPostData {
 	title: string
 	slug?: string
@@ -125,10 +127,7 @@ describe('Accessibility Tests', () => {
 			blogPosts.forEach(post => {
 				const headingPattern = /^(#{1,6})\s+(.+)$/gm
 				// `# comment` lines inside fenced code blocks are not headings
-				const prose = post.content.replace(
-					/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm,
-					'',
-				)
+				const prose = stripCodeFences(post.content)
 				const matches = [...prose.matchAll(headingPattern)]
 
 				if (matches.length === 0) return // Skip posts without headings

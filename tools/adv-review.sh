@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# This copy of the harness, already trusted because it is the one running
+HARNESS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 # Adversarial Review automation (detached ephemeral worktrees + parallel agy reviewers)
 # Usage:
 #   ./tools/adv-review.sh <target-branch-or-commit> [base-branch] [options]
@@ -160,7 +163,13 @@ trusted_source() {
 if [[ -f "$REPO_ROOT/package.json" ]]; then
 	cd "$REPO_ROOT"
 	# --node-only: npm ci would run the reviewed branch's lifecycle scripts on the host
-	trusted_source scripts/setup-worktree.sh --quiet --node-only || true
+	if git -C "$REPO_ROOT" show "$BASE_COMMIT:scripts/setup-worktree.sh" 2>/dev/null | grep -q -- '--node-only)'; then
+		trusted_source scripts/setup-worktree.sh --quiet --node-only || true
+	elif [[ -f "$HARNESS_ROOT/scripts/setup-worktree.sh" ]]; then
+		# The base predates --node-only
+		# shellcheck disable=SC1091
+		source "$HARNESS_ROOT/scripts/setup-worktree.sh" --quiet --node-only || true
+	fi
 fi
 
 # Load project-specific review rules if present, with generic fallbacks

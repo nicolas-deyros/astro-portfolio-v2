@@ -48,14 +48,15 @@ cd "$REPO_ROOT"
 # The SessionStart message mentions verify-repo.sh; the Stop hook must not count it as proof of a run
 SESSION_MSG_PREFIX="Repository verification active"
 
-# Injected session messages mention verify-repo.sh and npm test: they are not proof of a run.
+# Injected session messages (verification, worktree setup, pending verdicts) mention verify-repo.sh
+# and npm test: they are not proof of a run.
 # One awk pass: a grep pipeline would die of SIGPIPE under pipefail on big transcripts.
 transcript_shows_verification() {
 	TEST_CMD_PATTERN="$TEST_CMD" SESSION_PREFIX="$SESSION_MSG_PREFIX" awk '
-		index($0, ENVIRON["SESSION_PREFIX"]) || index(tolower($0), "worktree dev environment") { next }
+		index($0, ENVIRON["SESSION_PREFIX"]) || index(tolower($0), "worktree dev environment") || index($0, "[Adversarial Review]") { next }
 		/verify-repo\.sh|npm test|pytest|cargo test/ { found = 1 }
 		ENVIRON["TEST_CMD_PATTERN"] != "" && index($0, ENVIRON["TEST_CMD_PATTERN"]) { found = 1 }
-		END { exit !found }' "$1" 2>/dev/null
+		END { exit !found }' <"$1" 2>/dev/null
 }
 
 # --- JSON helpers (portable across python3, node, jq, or pure bash) ---
