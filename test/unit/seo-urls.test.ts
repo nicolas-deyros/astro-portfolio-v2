@@ -18,10 +18,23 @@ describe('canonicalUrl', () => {
 		expect(canonicalUrl(pathname, SITE)).toBe(expected)
 	})
 
-	it('drops the query string', () => {
-		expect(
-			canonicalUrl(new URL('https://x.dev/links?utm=x').pathname, SITE),
-		).toBe('https://www.nicolasdeyros.dev/links/')
+	it.each([
+		['/links?utm=x', 'https://www.nicolasdeyros.dev/links/'],
+		['/links#top', 'https://www.nicolasdeyros.dev/links/'],
+		['/contact//', 'https://www.nicolasdeyros.dev/contact/'],
+	])('drops the query, hash and extra slashes of %s', (input, expected) => {
+		expect(canonicalUrl(input, SITE)).toBe(expected)
+	})
+
+	it.each([
+		'//evil.com/contact',
+		'/\\evil.com',
+		'https://evil.com/x',
+		'//:invalid',
+	])('stays on the site for %s', input => {
+		expect(new URL(canonicalUrl(input, SITE)).origin).toBe(
+			'https://www.nicolasdeyros.dev',
+		)
 	})
 })
 
