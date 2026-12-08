@@ -163,3 +163,29 @@ describe('adv-review.sh', () => {
 		expect(code).toBe(0)
 	}, 60_000)
 })
+
+describe('pr-automerge.sh', () => {
+	// A fake gh on PATH that records its arguments
+	function automerge(args: string) {
+		const dir = repo(['tools/pr-automerge.sh'])
+		write(dir, 'bin/gh', '#!/usr/bin/env bash\necho "gh $*"\n')
+		bash('chmod +x bin/gh', dir)
+		return bash(`PATH="$PWD/bin:$PATH" bash tools/pr-automerge.sh ${args}`, dir)
+	}
+
+	it('enables squash auto-merge on the given PR', () => {
+		expect(automerge('128')).toEqual({
+			code: 0,
+			out: 'gh pr merge 128 --auto --squash\n',
+		})
+	})
+
+	it.each(['', '128 --admin', '--admin', '128abc', '0', '1 2', "'128;id'"])(
+		'refuses %j and never calls gh',
+		args => {
+			const { code, out } = automerge(args)
+			expect(code).toBe(2)
+			expect(out).not.toContain('gh pr merge')
+		},
+	)
+})

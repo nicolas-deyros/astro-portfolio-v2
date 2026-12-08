@@ -79,7 +79,7 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 ## Coding Agent Permissions
 
-`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). There is no `allow` rule for `git push`: other pushes run without a prompt in auto mode, and ask in the default mode. Bundles that put `-f` or `-d` after at most two of the short flags `u`, `v`, `q`, `n`, `4` and `6`, in any order and with repeats (`-vf`, `-qud`, `-vvf`), are denied too. The rules match command text, so another spelling such as `git -C <dir> push`, a quoted `'+ref'`, or a longer bundle (`-vuqf`) is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
+`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). `gh pr merge` is in `ask`. `tools/pr-automerge.sh` (`npm run pr:automerge -- <number>`, allowed by `npm run *`) accepts only a PR number and runs `gh pr merge <number> --auto --squash`, so it cannot pass `--admin` or merge before the checks pass. There is no `allow` rule for `git push`: other pushes run without a prompt in auto mode, and ask in the default mode. Bundles that put `-f` or `-d` after at most two of the short flags `u`, `v`, `q`, `n`, `4` and `6`, in any order and with repeats (`-vf`, `-qud`, `-vvf`), are denied too. The rules match command text, so another spelling such as `git -C <dir> push`, a quoted `'+ref'`, or a longer bundle (`-vuqf`) is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
 
 ---
 
