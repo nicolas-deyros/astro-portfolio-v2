@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.8] - 2026-12-08
+
+### 🔧 Tooling
+
+- `npm run pr:automerge -- <number>` (`tools/pr-automerge.sh`) enables squash auto-merge on one PR without a permission prompt. It accepts only a PR number. `gh pr merge` itself still asks.
+
 ## [4.6.6] - 2026-12-07
 
 ### 🔒 Security
