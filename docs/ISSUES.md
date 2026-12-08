@@ -301,7 +301,7 @@ Comments that restate what the code does (violates clean-code "no obvious commen
 | **Impact** | High — duplicate content from www/non-www, trailing slashes, query params splits ranking signals.                |
 | **Fix**    | Add `canonical` prop to `<SEO>` component using `Astro.url`.                                                     |
 | **Effort** | Low (15 minutes)                                                                                                 |
-| **Status** | Resolved: canonical added in PR #39; v4.6.7 adds the trailing slash so `/contact` and `/contact/` share one URL. |
+| **Status** | Resolved: canonical added in PR #39; v4.6.9 adds the trailing slash so `/contact` and `/contact/` share one URL. |
 
 ### ISSUE-29: No Structured Data (JSON-LD)
 

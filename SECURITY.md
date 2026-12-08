@@ -67,7 +67,7 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 ### 🔍 Search Engines
 
-- The sitemap leaves out `/admin`, `/client` and `/clients` (`isPublicPage` in `src/lib/seo.ts`), so client names in page URLs are not published. Before v4.6.7 the filter never matched, and the sitemap listed those pages.
+- The sitemap leaves out `/admin`, `/client` and `/clients` (`isPublicPage` in `src/lib/seo.ts`), so client names in page URLs are not published. Before v4.6.9 the filter never matched, and the sitemap listed those pages.
 - Every page in those sections, including the login pages, sends `noindex` (`Head.astro`), so a search engine that finds one through a link does not index it.
 
 **Rate limiting:** login on `/api/client/auth.json` allows 5 failed attempts per 15 minutes (`src/lib/rateLimit.ts`). **Known gap:** none yet on `/api/client/forgot-password.json` — see item 1b in [`docs/SECURITY-HARDENING-PLAN.md`](./docs/SECURITY-HARDENING-PLAN.md).
@@ -84,7 +84,7 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 ## Coding Agent Permissions
 
-`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). There is no `allow` rule for `git push`: other pushes run without a prompt in auto mode, and ask in the default mode. Bundles that put `-f` or `-d` after at most two of the short flags `u`, `v`, `q`, `n`, `4` and `6`, in any order and with repeats (`-vf`, `-qud`, `-vvf`), are denied too. The rules match command text, so another spelling such as `git -C <dir> push`, a quoted `'+ref'`, or a longer bundle (`-vuqf`) is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
+`.claude/settings.json` denies force pushes, `--no-verify`, and pushes that overwrite or delete remote branches (`+ref`, `-uf`, `--mirror`, `--prune`, `--delete`, `-d`, `:branch`). `gh pr merge` is in `ask`. `tools/pr-automerge.sh` (`npm run pr:automerge -- <number>`, allowed by `npm run *`) accepts only a PR number and runs `gh pr merge <number> --auto --squash`, so it cannot pass `--admin` or merge before the checks pass. There is no `allow` rule for `git push`: other pushes run without a prompt in auto mode, and ask in the default mode. Bundles that put `-f` or `-d` after at most two of the short flags `u`, `v`, `q`, `n`, `4` and `6`, in any order and with repeats (`-vf`, `-qud`, `-vvf`), are denied too. The rules match command text, so another spelling such as `git -C <dir> push`, a quoted `'+ref'`, or a longer bundle (`-vuqf`) is not matched. The server-side protection is the `master` ruleset, which does not cover other branches.
 
 ---
 

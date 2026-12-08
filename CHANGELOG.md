@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.6.7] - 2026-12-07
+## [4.6.9] - 2026-12-08
 
 ### 🔒 Security
 
@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🐛 Fixes
 
 - The canonical URL always ends with a slash, like the sitemap: `/contact` and `/contact/` now declare the same canonical. It drops the query string, the hash and empty path segments, and always stays on the site's origin. `og:url` now matches it. Helpers `canonicalUrl` and `isPublicPage` live in `src/lib/seo.ts`.
+
+## [4.6.8] - 2026-12-08
+
+### 🔧 Tooling
+
+- `npm run pr:automerge -- <number>` (`tools/pr-automerge.sh`) enables squash auto-merge on one PR without a permission prompt. It accepts only a PR number. `gh pr merge` itself still asks.
 
 ## [4.6.6] - 2026-12-07
 

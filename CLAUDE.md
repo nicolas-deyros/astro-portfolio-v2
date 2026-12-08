@@ -161,6 +161,7 @@ npm run review:adv:watch -- --once       # Scan local branches for new commits a
 ./tools/adv-review-pending.sh            # List pending review verdicts
 npm run docs:sync                        # Sync documentation and changelog
 npm run git:ship                         # Full check + ship (PR ready + auto-merge)
+npm run pr:automerge -- <number>         # Enable squash auto-merge on one PR (no permission prompt)
 ```
 
 ### Codebase Intelligence (Fallow)
@@ -221,9 +222,9 @@ Every change, however small, includes these steps. Do them without being asked a
 2. Security: state whether `SECURITY.md` is affected; update it if so
 3. Version: bump `package.json` (SemVer) and add a `CHANGELOG.md` entry
 4. Full verification: `npm run check:full`
-5. PR lifecycle: Mark Ready for Review (`gh pr ready`) → Enable Auto-Merge (`gh pr merge --auto --squash`)
+5. PR lifecycle: Mark Ready for Review (`gh pr ready`) → Enable Auto-Merge (`npm run pr:automerge -- <number>`)
 
-Claude Code permissions shared by the team live in `.claude/settings.json` (allow/ask/deny rules). Force pushes and remote-branch deletion are denied. Personal overrides go in the gitignored `.claude/settings.local.json`.
+Claude Code permissions shared by the team live in `.claude/settings.json` (allow/ask/deny rules). Force pushes and remote-branch deletion are denied. `gh pr merge` always asks; `npm run pr:automerge -- <number>` runs only `gh pr merge <number> --auto --squash`, so the delivery step does not. Personal overrides go in the gitignored `.claude/settings.local.json`.
 
 ## Engineering Preferences
 
