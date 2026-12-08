@@ -1,4 +1,5 @@
 ---
+import { canonicalUrl, isPublicPage } from '@lib/seo'
 import { SEO } from 'astro-seo'
 
 interface Props {
@@ -15,7 +16,8 @@ const {
 	nofollow = false,
 	ogImage,
 } = Astro.props
-const canonicalURL = new URL(Astro.url.pathname, Astro.site)
+
+const canonical = canonicalUrl(Astro.url.pathname, Astro.site ?? Astro.url)
 
 const dynamicOgImageUrl = new URL(
 	`/api/og.png?title=${encodeURIComponent(title)}&desc=${encodeURIComponent(description)}`,
@@ -53,13 +55,14 @@ const dynamicOgImageUrl = new URL(
 	<SEO
 		title={`Nicolás Deyros | ${title}`}
 		description={description}
-		noindex={noindex}
+		noindex={noindex || !isPublicPage(Astro.url.href)}
 		nofollow={nofollow}
-		canonical={canonicalURL.toString()}
+		canonical={canonical}
 		openGraph={{
 			basic: {
 				title: `Nicolás Deyros | ${title}`,
 				type: 'website',
+				url: canonical,
 				image: ogImage || dynamicOgImageUrl,
 			},
 			optional: {

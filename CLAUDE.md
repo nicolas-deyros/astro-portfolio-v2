@@ -69,7 +69,7 @@ Centralized in `src/middleware.ts`:
 
 ### Integrations
 
-`mdx`, `partytown`, `sitemap` (excludes /admin), `astro-icon`, `react`
+`mdx`, `partytown`, `sitemap` (excludes /admin, /client, /clients), `astro-icon`, `react`
 
 ## Key Directories
 
@@ -307,7 +307,7 @@ See `docs/ISSUES.md` for full details and implementation plan.
 
 ### SEO Issues
 
-- **No canonical tags** — Zero `<link rel="canonical">` across the site. Duplicate content risk from www/non-www, trailing slashes.
+- ~~**No canonical tags**~~ — Fixed: `Head.astro` sets one canonical per page, always with a trailing slash like the sitemap (`src/lib/seo.ts`).
 - **No structured data** — Zero JSON-LD markup. Missing Person, BlogPosting, BreadcrumbList, site schemas.
 - **OG image is favicon.svg** — Social shares show tiny icon. Need proper 1200×630 PNG OG image, ideally per-page.
 - ~~**404 page**~~ — Fixed: `h1 → h2` outline and meta description are in place (verified in `docs/UI_AUDIT.md`).

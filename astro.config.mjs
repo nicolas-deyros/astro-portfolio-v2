@@ -9,6 +9,8 @@ import { defineConfig } from 'astro/config'
 import icon from 'astro-icon'
 import { loadEnv } from 'vite'
 
+import { isPublicPage } from './src/lib/seo.ts'
+
 const env = loadEnv(process.env.NODE_ENV ?? 'development', process.cwd(), '')
 const devAllowedHosts =
 	env.DEV_ALLOWED_HOSTS?.split(',')
@@ -59,7 +61,7 @@ export default defineConfig({
 			},
 		}),
 		sitemap({
-			filter: page => page !== 'https://www.nicolasdeyros.dev/admin',
+			filter: isPublicPage,
 		}),
 		icon(),
 		react(),

@@ -65,6 +65,11 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 
 - Client files live in **Vercel Blob** as private objects; the app only ever hands out short-lived **signed download URLs**, never a public blob URL
 
+### 🔍 Search Engines
+
+- The sitemap leaves out `/admin`, `/client` and `/clients` (`isPublicPage` in `src/lib/seo.ts`), so client names in page URLs are not published. Before v4.6.9 the filter never matched, and the sitemap listed those pages.
+- Every page in those sections, including the login pages, sends `noindex` (`Head.astro`), so a search engine that finds one through a link does not index it.
+
 **Rate limiting:** login on `/api/client/auth.json` allows 5 failed attempts per 15 minutes (`src/lib/rateLimit.ts`). **Known gap:** none yet on `/api/client/forgot-password.json` — see item 1b in [`docs/SECURITY-HARDENING-PLAN.md`](./docs/SECURITY-HARDENING-PLAN.md).
 
 ---
