@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.10] - 2026-12-10
+
+### 🔒 Security
+
+- Astro 7.4.14 hardening comes in with 7.5.0: Action names must use the percent-encoding of Astro's client, so middleware sees the Action that runs, and template expressions escape non-string values that stringify to text.
+
+### 📦 Dependencies
+
+- `astro` 7.4.13 → 7.5.0, `@astrojs/mdx` 8.1.6 → 8.2.0, `@astrojs/react` 7.1.9 → 7.1.10. 7.5.0 also stops `experimental.incrementalBuild` from restoring pages that link assets the new build no longer emits. `@astrojs/vercel` stays on 11.
+
 ## [4.6.9] - 2026-12-08
 
 ### 🔒 Security

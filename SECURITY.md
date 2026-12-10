@@ -97,6 +97,7 @@ A separate, per-client file portal (`/client/*`, `/clients/[slug]/*`) exists alo
 ## Dependency Security
 
 - **Install screening:** the global Socket.dev npm wrapper checks packages on interactive installs; `ignore-scripts=true` in `~/.npmrc` blocks lifecycle scripts. Both are per-machine setup (see `CLAUDE.md`).
+- **Astro 7.5.0 (v4.6.10):** brings the 7.4.14 hardening. Action names must use the percent-encoding of Astro's client, so middleware sees the Action that runs, and template expressions escape non-string values that stringify to text. `socket npm` failed on this upgrade (its `/v0/batch` API returned 404), so the three direct packages and their trees were checked with `socket package score` instead: no high or critical alerts.
 - **Open advisory:** [GHSA-wx4j-mvgx-mqwp](https://github.com/advisories/GHSA-wx4j-mvgx-mqwp) (medium, SVG escaping) in `satori`, through `@vercel/og` 0.8.6. `/api/og.png` takes `title` and `desc` from the query string but returns PNG, not SVG. The upgrade is blocked: see ISSUE-34 in [`docs/ISSUES.md`](./docs/ISSUES.md).
 
 ---
