@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.11] - 2026-12-12
+
+### 🔒 Security
+
+- `overrides` pin `cross-spawn` to ^7.1.2 (critical, Windows-only command injection) and `tar` to ^8.0.2 (high, extraction flaws; reached through `@astrojs/vercel` → `@vercel/nft` → `@mapbox/node-pre-gyp`, build time only). `npm audit` goes from 25 vulnerabilities (1 critical, 1 high) to 23 moderate.
+- `npm audit fix` stays off: it downgrades `textlint` to a vulnerable range and adds `express` and the MCP SDK.
+
 ## [4.6.10] - 2026-12-10
 
 ### 🔒 Security
