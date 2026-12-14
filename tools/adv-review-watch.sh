@@ -19,6 +19,7 @@ set -euo pipefail
 #   --seed                Mark all current local branch HEADs as already reviewed and exit
 #   --dry-run             Show which branches would be audited without invoking agy
 #   --timeout <duration>  Timeout passed to adv-review.sh (default: 15m)
+#   --max-rounds <n>      Stop auditing a branch after n audits of its unmerged commits (default: 3, 0 = no cap)
 #   -h, --help            Show this help
 
 usage() {
@@ -37,6 +38,7 @@ Options:
   --seed                Mark all current local branch HEADs as reviewed (prevents auditing old branches)
   --dry-run             Print eligible/skipped branches without running adv-review.sh
   --timeout <duration>  Timeout per agy call (default: 15m)
+  --max-rounds <n>      Stop auditing a branch after n audits of its unmerged commits (default: 3, 0 = no cap)
   -h, --help            Show this help
 EOF
 }
@@ -50,6 +52,7 @@ USE_JUDGE=true
 SEED_ONLY=false
 DRY_RUN=false
 PRINT_TIMEOUT="15m"
+MAX_ROUNDS=3
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -92,6 +95,11 @@ while [[ $# -gt 0 ]]; do
 		--dry-run)
 			DRY_RUN=true
 			shift
+			;;
+		--max-rounds)
+			[[ ${2:-} =~ ^[0-9]+$ ]] || { echo "Error: --max-rounds requires a number" >&2; exit 1; }
+			MAX_ROUNDS="$2"
+			shift 2
 			;;
 		--timeout)
 			[[ $# -ge 2 ]] || { echo "Error: --timeout requires a duration" >&2; exit 1; }
@@ -175,6 +183,16 @@ mark_reviewed() {
 	printf '%s %s %s %s\n' "$sha" "$branch" "$(date -Iseconds)" "$status" >> "$STATE_FILE"
 }
 
+# Audits already spent on commits of a branch that are not merged into the base yet
+count_rounds() {
+	local branch="$1" base_commit="$2" n=0 sha b status
+	while read -r sha b _ status; do
+		[[ "$b" == "$branch" && "$status" != seeded && "$status" != capped ]] || continue
+		git -C "$MAIN_REPO_ROOT" merge-base --is-ancestor "$sha" "$base_commit" 2>/dev/null || n=$((n + 1))
+	done <"$STATE_FILE"
+	echo "$n"
+}
+
 seed_branches() {
 	local count=0
 	while IFS=$'\t' read -r branch sha _ts; do
@@ -214,6 +232,19 @@ scan_once() {
 		local age=$((now - commit_ts))
 		if (( age < COOLDOWN )); then
 			[[ "$DRY_RUN" == true ]] && echo "[dry-run] defer $branch (${sha:0:8}): age ${age}s < cooldown ${COOLDOWN}s"
+			continue
+		fi
+
+		local rounds
+		rounds="$(count_rounds "$branch" "$base_commit")"
+		if (( MAX_ROUNDS > 0 && rounds >= MAX_ROUNDS )); then
+			if [[ "$DRY_RUN" == true ]]; then
+				echo "[dry-run] skip $branch (${sha:0:8}): round cap, $rounds audits of unmerged commits (max $MAX_ROUNDS)"
+				continue
+			fi
+			mark_reviewed "$sha" "$branch" "capped"
+			log "Round cap: '$branch' already had $rounds audits of unmerged commits (max $MAX_ROUNDS). Skipping ${sha:0:8}."
+			notify "Adversarial Review: tope de rondas ($REPO_NAME): $branch" "$rounds auditorías sin merge. Revisa a mano o sube --max-rounds." "normal"
 			continue
 		fi
 

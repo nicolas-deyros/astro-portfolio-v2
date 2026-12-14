@@ -337,13 +337,14 @@ When the user approves:
 
 1. Read only the **Verdict Table** and **Handoff to Author (Phase 4)** sections, `Accepted` findings only.
 2. Work on a dedicated branch, never commit directly to the default branch.
-3. Write a failing test for each finding and confirm it fails.
+3. Run each reproduction script in `.claude/adversarial-review/<folder>/repro/` and confirm it fails. Never edit those scripts. Write a permanent failing test from each one, then confirm it fails too.
 4. Fix, preferring structural validation over one-off patches.
-5. Confirm `./tools/verify-repo.sh` passes.
+5. Confirm every reproduction script now passes and `./tools/verify-repo.sh` passes.
 6. `./tools/adv-review-pending.sh --resolve .claude/adversarial-review/<folder>`
 
+- New behavior, not a fix: when the logic carries business rules, consider a subagent with a fresh context that sees the spec and not your implementation, to write the tests first. Skip it for small changes.
 - Audit only your own branches: never bring third-party branches into this repository. The watcher audits every local branch, and `agy` reads and runs that code on this machine.
-- Review worktrees take agent instructions from the base commit and load no hooks. The shell scripts `adv-review.sh` sources (`setup-worktree.sh`, `review-config.sh`) also come from the base commit.
+- Review worktrees take agent instructions from the base commit and load no hooks.
 - Agree on a cutoff before re-auditing: each audit of the fixes can raise new findings.
 
 <!-- agent-harness:end -->

@@ -58,3 +58,4 @@ local.db
 
 # Adversarial review loop state (local bookkeeping)
 .claude/adversarial-review/
+.agents/.harness-backup/
