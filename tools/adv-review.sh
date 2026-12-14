@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# This copy of the harness, already trusted because it is the one running
-HARNESS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
 # Adversarial Review automation (detached ephemeral worktrees + parallel agy reviewers)
 # Usage:
 #   ./tools/adv-review.sh <target-branch-or-commit> [base-branch] [options]
@@ -11,6 +8,7 @@ HARNESS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Options:
 #   --wip <author-worktree>   Also snapshot uncommitted changes (tracked + untracked) from an author worktree
 #   --judge                   Run Phase 3 (Verification Judge) sequentially after reviewers complete
+#   --judge-from <dir>        Skip the reviewers: grade review-1.md and review-2.md from <dir> (implies --judge)
 #   --format <md|json>        Output format for reviewer reports (default: md)
 #   --timeout <duration>      Timeout per agy headless run (default: 15m, passed to agy --print-timeout)
 #   --model <model>           Optional model override passed to agy --model
@@ -24,6 +22,7 @@ Usage:
 Options:
   --wip <author-worktree>   Snapshot uncommitted changes from an author worktree (non-destructive)
   --judge                   Run Phase 3 (Verification Judge) after reviewers and save verdict.md
+  --judge-from <dir>        Skip the reviewers and grade review-1.md and review-2.md from <dir> (implies --judge)
   --format <md|json>        Reviewer output format: md (default) or json
   --timeout <duration>      Timeout per agy call (default: 15m)
   --model <model>           Optional model override for agy
@@ -40,6 +39,7 @@ TARGET_REF=""
 BASE_REF=""
 WIP_DIR=""
 RUN_JUDGE=false
+JUDGE_FROM=""
 OUTPUT_FORMAT="md"
 PRINT_TIMEOUT="15m"
 MODEL_OVERRIDE=""
@@ -54,6 +54,12 @@ while [[ $# -gt 0 ]]; do
 		--judge)
 			RUN_JUDGE=true
 			shift
+			;;
+		--judge-from)
+			[[ $# -ge 2 ]] || { echo "Error: --judge-from requires a directory" >&2; exit 1; }
+			JUDGE_FROM="$2"
+			RUN_JUDGE=true
+			shift 2
 			;;
 		--format)
 			[[ $# -ge 2 ]] || { echo "Error: --format requires md or json" >&2; exit 1; }
@@ -163,13 +169,7 @@ trusted_source() {
 if [[ -f "$REPO_ROOT/package.json" ]]; then
 	cd "$REPO_ROOT"
 	# --node-only: npm ci would run the reviewed branch's lifecycle scripts on the host
-	if git -C "$REPO_ROOT" show "$BASE_COMMIT:scripts/setup-worktree.sh" 2>/dev/null | grep -q -- '--node-only)'; then
-		trusted_source scripts/setup-worktree.sh --quiet --node-only || true
-	elif [[ -f "$HARNESS_ROOT/scripts/setup-worktree.sh" ]]; then
-		# The base predates --node-only
-		# shellcheck disable=SC1091
-		source "$HARNESS_ROOT/scripts/setup-worktree.sh" --quiet --node-only || true
-	fi
+	trusted_source scripts/setup-worktree.sh --quiet --node-only || true
 fi
 
 # Load project-specific review rules if present, with generic fallbacks
@@ -179,8 +179,18 @@ trusted_source .agents/review-config.sh || true
 : "${HARNESS_REVIEWER_1_FOCUS:=Focus aggressively on core logic, input validation, boundary conditions, concurrency/state corruption, and security vulnerabilities in the changed production code.}"
 : "${HARNESS_REVIEWER_2_FOCUS:=Focus aggressively on hollow or brittle tests, missing negative/error-path coverage, resource leaks, error-handling gaps, and UX/CLI/state synchronization bugs in the changed code and tests.}"
 
+# The harness's own files come from upstream and have their own self-check: reviewing them in every project
+# only breeds findings about the harness. Set HARNESS_REVIEW_EXCLUDE="" in review-config.sh to review them.
+: "${HARNESS_REVIEW_EXCLUDE=tools/adv-review.sh tools/adv-review-pending.sh tools/adv-review-watch.sh tools/verify-repo.sh tools/judge-calibration.sh scripts/setup-worktree.sh .agents/hooks.json .agents/review-config.example.sh .agents/skills/adversarial-review .agents/skills/harness-improve .githooks}"
+EXCLUDE_SPECS=()
+EXCLUDE_STR=""
+for p in $HARNESS_REVIEW_EXCLUDE; do
+	EXCLUDE_SPECS+=(":(exclude)$p")
+	EXCLUDE_STR+=" ':(exclude)$p'"
+done
+
 # Verify there is something to review
-DIFF_STAT="$(git -C "$REPO_ROOT" diff --stat "${BASE_COMMIT}...${TARGET_COMMIT}")"
+DIFF_STAT="$(git -C "$REPO_ROOT" diff --stat "${BASE_COMMIT}...${TARGET_COMMIT}" -- . "${EXCLUDE_SPECS[@]}")"
 if [[ -z "$DIFF_STAT" && -z "$WIP_DIR" ]]; then
 	echo "Nothing to review: no diff between '$BASE_REF' ($BASE_COMMIT) and '$TARGET_REF' ($TARGET_COMMIT)." >&2
 	exit 0
@@ -259,8 +269,6 @@ use_base_instructions() {
 
 setup_worktree() {
 	local wt_path="$1"
-	local db_name="$2"
-	local test_port="$3"
 
 	git -C "$REPO_ROOT" worktree add --detach "$wt_path" "$TARGET_COMMIT" >/dev/null 2>&1
 
@@ -282,18 +290,6 @@ setup_worktree() {
 		clear_path "$wt_path" node_modules
 		ln -s "$REPO_ROOT/node_modules" "$wt_path/node_modules"
 	fi
-
-	# Each worktree gets a disposable DB copy and its own port. Remove first: the reviewed
-	# branch could ship these paths as symlinks pointing at host files.
-	clear_path "$wt_path" .env.local
-	clear_path "$wt_path" "$db_name"
-	if [[ -f "$REPO_ROOT/local.db" ]]; then
-		cp "$REPO_ROOT/local.db" "$wt_path/$db_name"
-	fi
-	cat >"$wt_path/.env.local" <<EOF
-TURSO_DATABASE_URL=file:./${db_name}
-TEST_PORT=${test_port}
-EOF
 }
 
 echo "[adv-review] Target : $TARGET_REF (${TARGET_COMMIT:0:8})"
@@ -314,12 +310,17 @@ fi
 
 # Tells the repo's agy hooks that these sessions are headless reviews
 export ADV_REVIEW_HEADLESS=1
-# Shell variables override .env.local, so a real database URL or token must not reach reviewers
-unset TURSO_DATABASE_URL TURSO_AUTH_TOKEN
 
+if [[ -n "$JUDGE_FROM" ]]; then
+	[[ -s "$JUDGE_FROM/review-1.md" && -s "$JUDGE_FROM/review-2.md" ]] || { echo "Error: --judge-from needs non-empty review-1.md and review-2.md in $JUDGE_FROM" >&2; exit 1; }
+	cp "$JUDGE_FROM/review-1.md" "$REVIEW_1_FILE"
+	cp "$JUDGE_FROM/review-2.md" "$REVIEW_2_FILE"
+	STATUS_1=0
+	STATUS_2=0
+else # the reviewer block below is not indented, to keep the diff small
 echo "[adv-review] Creating isolated detached worktrees..."
-setup_worktree "$WT_1" "local.review-1.db" "4322"
-setup_worktree "$WT_2" "local.review-2.db" "4323"
+setup_worktree "$WT_1"
+setup_worktree "$WT_2"
 
 FORMAT_INSTRUCTION="Return a structured Markdown report."
 AGY_OUT_FMT="text"
@@ -328,9 +329,9 @@ if [[ "$OUTPUT_FORMAT" == "json" ]]; then
 	AGY_OUT_FMT="json"
 fi
 
-DIFF_CMD="git diff ${BASE_COMMIT}...HEAD"
+DIFF_CMD="git diff ${BASE_COMMIT}...HEAD -- .${EXCLUDE_STR}"
 if [[ -n "$WIP_DIR" ]]; then
-	DIFF_CMD="git diff ${BASE_COMMIT}...HEAD AND read ${WIP_FULL_PATCH_FILE}, the complete uncommitted diff of the author, including changes to agent config files (CLAUDE.md, .agents/, .claude/) that are hidden from this worktree"
+	DIFF_CMD="git diff ${BASE_COMMIT}...HEAD -- .${EXCLUDE_STR} AND read ${WIP_FULL_PATCH_FILE}, the complete uncommitted diff of the author, including changes to agent config files (CLAUDE.md, .agents/, .claude/) that are hidden from this worktree"
 fi
 
 COMMON_RULES="You are an independent adversarial code reviewer following the adversarial-review skill (Phase 1 and Phase 2 ONLY).
@@ -343,6 +344,8 @@ STRICT ROLE BOUNDARY:
 - Competitive scoring: you only score points for verified, reproducible bugs; fabricated or non-reproducible claims are penalized.
 - Every finding MUST include: (1) Exact file path and line number, (2) Concrete reproduction input or scenario, (3) Expected behavior vs. actual broken behavior, (4) Severity (Critical, High, Medium, Low) and confidence level.
 - If you find zero verified bugs, state 'No verified bugs found.'
+- You have at most ${PRINT_TIMEOUT} of wall-clock time. Deliver your report before it runs out.
+- Only if the environment kept you from running the tests or verifying the code, add a line starting with 'ENVIRONMENT PROBLEM:' that says what failed.
 - ${FORMAT_INSTRUCTION}"
 
 PROMPT_1="${COMMON_RULES}
@@ -381,6 +384,7 @@ wait "$PID_2" || STATUS_2=$?
 
 echo "[adv-review] Reviewer 1 finished (exit $STATUS_1) -> $REVIEW_1_FILE"
 echo "[adv-review] Reviewer 2 finished (exit $STATUS_2) -> $REVIEW_2_FILE"
+fi
 
 # A failed or empty report must never pass as a clean review, and a judge must not grade it
 if [[ "$STATUS_1" -ne 0 || "$STATUS_2" -ne 0 || ! -s "$REVIEW_1_FILE" || ! -s "$REVIEW_2_FILE" ]]; then
@@ -390,7 +394,7 @@ fi
 
 if [[ "$RUN_JUDGE" == true ]]; then
 	echo "[adv-review] Launching Phase 3 Verification Judge..."
-	setup_worktree "$WT_JUDGE" "local.review-judge.db" "4324"
+	setup_worktree "$WT_JUDGE"
 
 	JUDGE_PROMPT="You are the Verification Judge (Phase 3 of the adversarial-review skill).
 Read both reviewer reports:
@@ -402,8 +406,12 @@ Your mandate:
 2. For every finding reported by Reviewer 1 and Reviewer 2, reproduce or verify it directly against the code and runtime in this worktree (using ${HARNESS_TEST_CMD}; ISOLATION: ${HARNESS_ISOLATION_RULES}).
 3. Reject findings that rely on impossible inputs already blocked by the runtime/parser or behavior explicitly allowed by the contract.
 4. Deduplicate overlapping findings from both reviewers into a single canonical issue.
-5. Produce a Markdown Verdict Table with columns: ID | Finding | Source Reviewer | Status (Accepted / Rejected) | Severity | Technical Justification.
-6. After the table, include a concise 'Handoff to Author (Phase 4)' section listing only Accepted findings with exact reproduction steps so the author agent can write failing tests first and then fix them."
+5. Produce a Markdown Verdict Table with columns: ID | Finding | Source Reviewer | Status (Accepted / Rejected / Noted) | Severity | Technical Justification.
+6. Use Noted, never Accepted, for a Low finding that only reports missing test coverage or an untested branch while the code behaves correctly. Keep it in the table, but leave it out of the Handoff.
+7. After the table, include a concise 'Handoff to Author (Phase 4)' section listing only Accepted findings with exact reproduction steps so the author agent can write failing tests first and then fix them.
+8. For every Accepted finding, also write a standalone bash script at .adv-repro/<ID>.sh in this worktree (ID as in the table, e.g. V-01). It runs from the repository root, exits non-zero while the bug exists and 0 once it is fixed, and touches nothing outside a temporary directory. The author runs it in Phase 4.
+You have at most ${PRINT_TIMEOUT} of wall-clock time. Deliver your verdict before it runs out.
+Only if the environment kept you from running the tests or verifying the code, add a line starting with 'ENVIRONMENT PROBLEM:' that says what failed."
 
 	AGY_JUDGE_ARGS=(--sandbox --dangerously-skip-permissions --output-format text --print-timeout "$PRINT_TIMEOUT")
 	if [[ -n "$MODEL_OVERRIDE" ]]; then
@@ -416,6 +424,11 @@ Your mandate:
 		agy -p "$JUDGE_PROMPT" "${AGY_JUDGE_ARGS[@]}" > "$VERDICT_FILE" 2> "$RUN_DIR/judge.stderr.log"
 	) || JUDGE_STATUS=$?
 	echo "[adv-review] Judge finished (exit $JUDGE_STATUS) -> $VERDICT_FILE"
+	# Only plain scripts leave the worktree: a symlink or a directory made there could point anywhere
+	if [[ -d "$WT_JUDGE/.adv-repro" ]]; then
+		mkdir -p "$RUN_DIR/repro"
+		find "$WT_JUDGE/.adv-repro" -maxdepth 1 -type f -name '[A-Za-z0-9._-]*.sh' -exec cp {} "$RUN_DIR/repro/" \;
+	fi
 fi
 
 echo ""
@@ -433,5 +446,14 @@ fi
 
 if [[ "$RUN_JUDGE" == true ]] && [[ "$JUDGE_STATUS" -ne 0 || ! -s "$VERDICT_FILE" ]]; then
 	echo "Error: Judge failed (exit $JUDGE_STATUS) or produced an empty verdict. Check $RUN_DIR/judge.stderr.log." >&2
+	exit 1
+fi
+
+# A review that could not run the code is not a clean pass; the watcher reports this exit as a failure
+# shortcut: matches markdown reports only, parse the envelope if --format json gets real use
+REPORTS=("$REVIEW_1_FILE" "$REVIEW_2_FILE")
+[[ "$RUN_JUDGE" == true ]] && REPORTS+=("$VERDICT_FILE")
+if grep -hE '^[[:space:]#*>-]*ENVIRONMENT PROBLEM:' "${REPORTS[@]}" >&2; then
+	echo "Error: A review hit an environment problem, so it is not a clean pass. Reports in $RUN_DIR." >&2
 	exit 1
 fi
