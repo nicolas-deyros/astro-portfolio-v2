@@ -84,9 +84,11 @@ def mask_fences(lines):
     # Tables inside fenced code blocks are examples, not findings
     out, fence = [], None
     for line in lines:
-        m = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        # Any indent: fences inside list items are examples too
+        m = re.match(r"^[ \t]*(`{3,}|~{3,})", line)
         if fence is None:
-            if m:
+            # A backtick fence's info string cannot hold a backtick: that line is an inline code span
+            if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
                 fence = m.group(1)
                 out.append("")
                 continue
@@ -141,9 +143,9 @@ if [[ "$MODE" == "resolve" ]]; then
 	candidate=""
 	for strict in true false; do
 		for probe in \
+			"${REVIEW_DIR}/${RESOLVE_TARGET}" \
 			"$RESOLVE_TARGET" \
-			"${MAIN_REPO_ROOT}/${RESOLVE_TARGET}" \
-			"${REVIEW_DIR}/${RESOLVE_TARGET}"; do
+			"${MAIN_REPO_ROOT}/${RESOLVE_TARGET}"; do
 			if [[ "$strict" == true && ! -f "$probe/verdict.md" && ! ( -f "$probe" && "$(basename "$probe")" == verdict.md ) ]]; then
 				continue
 			fi
@@ -226,20 +228,20 @@ if [[ ${#PENDING_LINES[@]} -eq 0 ]]; then
 fi
 
 if [[ "$MODE" == "hook" ]]; then
-	echo "[Adversarial Review] Hay ${#PENDING_LINES[@]} veredicto(s) pendiente(s) con hallazgos Accepted:"
+	echo "[Adversarial Review] There are ${#PENDING_LINES[@]} pending verdict(s) with Accepted findings:"
 	for entry in "${PENDING_LINES[@]}"; do
 		IFS='|' read -r run_name count display_path <<< "$entry"
 		echo "  - ${run_name}: ${count} Accepted -> ${display_path}"
 	done
-	echo "Avisale al usuario al responder y preguntale si quiere ejecutar Fase 4 (test rojo -> fix -> ./tools/verify-repo.sh verde -> ./tools/adv-review-pending.sh --resolve <carpeta>)."
+	echo "Tell the user in your reply and ask whether to run Phase 4 (red test -> fix -> ./tools/verify-repo.sh green -> ./tools/adv-review-pending.sh --resolve <folder>)."
 elif [[ "$MODE" == "agy-hook" ]]; then
 	{
-		echo "[Adversarial Review] Hay ${#PENDING_LINES[@]} veredicto(s) pendiente(s) con hallazgos Accepted:"
+		echo "[Adversarial Review] There are ${#PENDING_LINES[@]} pending verdict(s) with Accepted findings:"
 		for entry in "${PENDING_LINES[@]}"; do
 			IFS='|' read -r run_name count display_path <<< "$entry"
 			echo "  - ${run_name}: ${count} Accepted -> ${display_path}"
 		done
-		echo "Avisale al usuario al responder y preguntale si quiere ejecutar Fase 4 (test rojo -> fix -> ./tools/verify-repo.sh verde -> ./tools/adv-review-pending.sh --resolve <carpeta>)."
+		echo "Tell the user in your reply and ask whether to run Phase 4 (red test -> fix -> ./tools/verify-repo.sh green -> ./tools/adv-review-pending.sh --resolve <folder>)."
 	} | python3 -c 'import json, sys; print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": sys.stdin.read().rstrip("\n")}}]}))'
 else
 	echo "Pending adversarial review verdicts (${#PENDING_LINES[@]}):"

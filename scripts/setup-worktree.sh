@@ -137,7 +137,16 @@ _setup_worktree_ensure_node_modules() {
 		fi
 	fi
 
+	# HARNESS_LOCK_GUARD=1: a project that pins exact versions wants to hear when npm install rewrites its lockfile
+	local lock_before lock_after
+	lock_before="$(sha256sum "$worktree_root/package-lock.json" 2>/dev/null || echo absent)"
 	if (cd "$worktree_root" && npm install --no-audit --no-fund >/dev/null 2>&1); then
+		lock_after="$(sha256sum "$worktree_root/package-lock.json" 2>/dev/null || echo absent)"
+		if [[ "${HARNESS_LOCK_GUARD:-}" == 1 && "$lock_before" != "$lock_after" ]]; then
+			echo "Error: npm install changed package-lock.json; review it before continuing." >&2
+			SETUP_NM_STATUS="npm install changed package-lock.json"
+			return 1
+		fi
 		SETUP_NM_STATUS="installed via npm install"
 		return 0
 	fi

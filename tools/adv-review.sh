@@ -11,7 +11,9 @@ set -euo pipefail
 #   --judge-from <dir>        Skip the reviewers: grade review-1.md and review-2.md from <dir> (implies --judge)
 #   --format <md|json>        Output format for reviewer reports (default: md)
 #   --timeout <duration>      Timeout per agy headless run (default: 15m, passed to agy --print-timeout)
-#   --model <model>           Optional model override passed to agy --model
+#   --model <model>           Optional model override passed to the engine
+#   --engine <e>              agy (default, or $ADV_REVIEW_ENGINE), codex, auto (first installed of $HARNESS_ENGINE_ORDER)
+#                             or mixed (reviewer 2 starts on the second engine). A usage limit moves a run to the next engine.
 #   -h, --help                Show this help
 
 usage() {
@@ -25,7 +27,8 @@ Options:
   --judge-from <dir>        Skip the reviewers and grade review-1.md and review-2.md from <dir> (implies --judge)
   --format <md|json>        Reviewer output format: md (default) or json
   --timeout <duration>      Timeout per agy call (default: 15m)
-  --model <model>           Optional model override for agy
+  --model <model>           Optional model override for the engine
+  --engine <e>              agy (default, or $ADV_REVIEW_ENGINE), codex, auto or mixed; a usage limit moves a run to the next engine
   -h, --help                Show this help
 
 Examples:
@@ -43,6 +46,7 @@ JUDGE_FROM=""
 OUTPUT_FORMAT="md"
 PRINT_TIMEOUT="15m"
 MODEL_OVERRIDE=""
+ENGINE="${ADV_REVIEW_ENGINE:-agy}"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -73,6 +77,11 @@ while [[ $# -gt 0 ]]; do
 		--timeout)
 			[[ $# -ge 2 ]] || { echo "Error: --timeout requires a duration (e.g. 5m)" >&2; exit 1; }
 			PRINT_TIMEOUT="$2"
+			shift 2
+			;;
+		--engine)
+			[[ $# -ge 2 ]] || { echo "Error: --engine requires agy, codex, auto or mixed" >&2; exit 1; }
+			ENGINE="$2"
 			shift 2
 			;;
 		--model)
@@ -110,14 +119,23 @@ if [[ -z "$TARGET_REF" ]]; then
 	exit 1
 fi
 
-if ! command -v agy >/dev/null 2>&1; then
-	echo "Error: 'agy' CLI not found in PATH." >&2
-	exit 1
-fi
+case "$ENGINE" in
+	agy|codex|auto|mixed) ;;
+	*) echo "Error: --engine must be agy, codex, auto or mixed" >&2; exit 1 ;;
+esac
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 REPO_NAME="$(basename "$REPO_ROOT")"
 PARENT_DIR="$(dirname "$REPO_ROOT")"
+
+# A review killed without a chance to clean up leaves its worktrees next to the repo: remove the ones older than 2 hours
+# Only registered worktrees with the name this script gives them: any other folder is not ours to delete.
+while IFS= read -r old; do
+	[[ "$old" =~ ^$PARENT_DIR/$REPO_NAME-review-(1|2|judge)-[0-9]{8}-[0-9]{6}-[0-9]+$ ]] || continue
+	[[ -d "$old" && -n "$(find "$old" -maxdepth 0 -mmin +120)" ]] || continue
+	git -C "$REPO_ROOT" worktree remove --force "$old" >/dev/null 2>&1 || true
+done < <(git -C "$REPO_ROOT" worktree list --porcelain | sed -n 's/^worktree //p')
+git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
 
 # Verdicts belong to the main checkout even when this runs from a linked worktree
 MAIN_ROOT="$(cd "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
@@ -177,11 +195,23 @@ trusted_source .agents/review-config.sh || true
 : "${HARNESS_TEST_CMD:=./tools/verify-repo.sh (or ./scripts/setup-worktree.sh -- npm test)}"
 : "${HARNESS_ISOLATION_RULES:=isolate any filesystem, database, config, or network side effects inside temporary directories (e.g. mktemp -d). Never touch real user config/data directories or system services.}"
 : "${HARNESS_REVIEWER_1_FOCUS:=Focus aggressively on core logic, input validation, boundary conditions, concurrency/state corruption, and security vulnerabilities in the changed production code.}"
+# Engines this run may use, in order. A named engine must be installed; auto and mixed take the installed ones.
+ENGINES=()
+for e in $([[ "$ENGINE" == auto || "$ENGINE" == mixed ]] && echo "${HARNESS_ENGINE_ORDER:-agy codex}" || echo "$ENGINE"); do
+	command -v "$e" >/dev/null 2>&1 && ENGINES+=("$e")
+done
+if (( ${#ENGINES[@]} == 0 )); then
+	echo "Error: no engine CLI found in PATH for --engine $ENGINE (agy or codex)." >&2
+	exit 1
+elif [[ "$ENGINE" != auto && "$ENGINE" != mixed && "${ENGINES[0]}" != "$ENGINE" ]]; then
+	echo "Error: '$ENGINE' CLI not found in PATH." >&2
+	exit 1
+fi
 : "${HARNESS_REVIEWER_2_FOCUS:=Focus aggressively on hollow or brittle tests, missing negative/error-path coverage, resource leaks, error-handling gaps, and UX/CLI/state synchronization bugs in the changed code and tests.}"
 
 # The harness's own files come from upstream and have their own self-check: reviewing them in every project
 # only breeds findings about the harness. Set HARNESS_REVIEW_EXCLUDE="" in review-config.sh to review them.
-: "${HARNESS_REVIEW_EXCLUDE=tools/adv-review.sh tools/adv-review-pending.sh tools/adv-review-watch.sh tools/verify-repo.sh tools/judge-calibration.sh scripts/setup-worktree.sh .agents/hooks.json .agents/review-config.example.sh .agents/skills/adversarial-review .agents/skills/harness-improve .githooks}"
+: "${HARNESS_REVIEW_EXCLUDE=tools/adv-review.sh tools/adv-review-pending.sh tools/adv-review-watch.sh tools/verify-repo.sh tools/judge-calibration.sh scripts/setup-worktree.sh .agents/hooks.json .agents/review-config.example.sh .agents/skills/adversarial-review .agents/skills/harness-improve .githooks tools/lib test/agy-sandbox.sh}"
 EXCLUDE_SPECS=()
 EXCLUDE_STR=""
 for p in $HARNESS_REVIEW_EXCLUDE; do
@@ -194,6 +224,25 @@ DIFF_STAT="$(git -C "$REPO_ROOT" diff --stat "${BASE_COMMIT}...${TARGET_COMMIT}"
 if [[ -z "$DIFF_STAT" && -z "$WIP_DIR" ]]; then
 	echo "Nothing to review: no diff between '$BASE_REF' ($BASE_COMMIT) and '$TARGET_REF' ($TARGET_COMMIT)." >&2
 	exit 0
+fi
+
+# The engines run inside bwrap (no $HOME, no .env of the main repo); the wrapper comes from the base commit, like the rest of the host code.
+SANDBOX=off
+if [[ "${HARNESS_UNSANDBOXED:-}" == 1 ]]; then
+	echo "Warning: HARNESS_UNSANDBOXED=1, so the engines run without a sandbox." >&2
+elif trusted_source tools/lib/agy-sandbox.sh && command -v bwrap >/dev/null 2>&1; then
+	SANDBOX=on
+else
+	echo "Error: the review will not run without a sandbox: it needs tools/lib/agy-sandbox.sh in $BASE_REF and the bwrap command. Set HARNESS_UNSANDBOXED=1 to run without one." >&2
+	exit 1
+fi
+CODEX_JS="" CODEX_NODE=""
+if [[ "$SANDBOX" == on && " ${ENGINES[*]} " == *" codex "* ]]; then
+	# Codex is a Node script: it runs as <node> <codex.js>, both mounted read-only in the sandbox
+	CODEX_JS="$(readlink -f -- "$(type -P codex 2>/dev/null || true)" 2>/dev/null || true)"
+	CODEX_NODE="$(readlink -f -- "$(type -P node 2>/dev/null || true)" 2>/dev/null || true)"
+	[[ -f "$CODEX_JS" && -x "$CODEX_NODE" ]] || { echo "Error: 'codex' (a Node script) or 'node' not found in PATH." >&2; exit 1; }
+	[[ -s "$HOME/.codex/auth.json" ]] || { echo "Error: Codex is not logged in (run: codex login --device-auth)." >&2; exit 1; }
 fi
 
 # Prepare report directory (gitignored under .claude/adversarial-review/)
@@ -267,6 +316,21 @@ use_base_instructions() {
 	clear_path "$wt_path" .agents/hooks.json
 }
 
+# A monorepo's node_modules links each workspace package to the main repo, which the sandbox hides (and which is not the
+# code under review). A closer apps/node_modules takes precedence, so link those packages to the worktree's own copy.
+link_workspaces() {
+	local wt_path="$1" entry target
+	for entry in "$REPO_ROOT"/node_modules/* "$REPO_ROOT"/node_modules/@*/*; do
+		[[ -L "$entry" ]] || continue
+		target="$(readlink -f -- "$entry")"
+		[[ "$target" == "$REPO_ROOT/"* && "$target" != "$REPO_ROOT/node_modules/"* ]] || continue
+		entry="${entry#"$REPO_ROOT/node_modules/"}"
+		clear_path "$wt_path" "apps/node_modules/$entry"
+		mkdir -p "$(dirname "$wt_path/apps/node_modules/$entry")"
+		ln -s "$wt_path/${target#"$REPO_ROOT/"}" "$wt_path/apps/node_modules/$entry"
+	done
+}
+
 setup_worktree() {
 	local wt_path="$1"
 
@@ -289,8 +353,86 @@ setup_worktree() {
 	if [[ -d "$REPO_ROOT/node_modules" ]]; then
 		clear_path "$wt_path" node_modules
 		ln -s "$REPO_ROOT/node_modules" "$wt_path/node_modules"
+		link_workspaces "$wt_path"
 	fi
 }
+
+# Runs a command in a worktree, inside the sandbox unless this run is unsandboxed
+in_sandbox() {
+	local wt="$1"
+	shift
+	if [[ "$SANDBOX" == on ]]; then agy_sandboxed "$wt" "$@"; else (cd "$wt" && "$@"); fi
+}
+
+# One headless session of one engine: run_engine <engine> <worktree> <prompt> <report> <log> <format>
+run_engine() {
+	local eng="$1" wt="$2" prompt="$3" report="$4" log="$5" fmt="$6" last home status=0
+	if [[ "$eng" == agy ]]; then
+		local -a args=(--sandbox --dangerously-skip-permissions --output-format "$fmt" --print-timeout "$PRINT_TIMEOUT")
+		[[ "$SANDBOX" != on ]] || args+=(--settings "$AGY_SANDBOX_SETTINGS")
+		[[ -z "$MODEL_OVERRIDE" ]] || args+=(--model "$MODEL_OVERRIDE")
+		in_sandbox "$wt" agy -p "$prompt" "${args[@]}" >"$report" 2>"$log"
+		return
+	fi
+	# Only the last message of Codex is the report
+	last="$wt/.codex-last-message"
+	local -a args=(exec --ephemeral --ignore-user-config --skip-git-repo-check --color never -C "$wt" -o "$last")
+	[[ -z "$MODEL_OVERRIDE" ]] || args+=(-m "$MODEL_OVERRIDE")
+	if [[ "$SANDBOX" == on ]]; then
+		# Codex sees an empty home inside bwrap: its login is copied into the worktree (the only writable place) and
+		# handed over with CODEX_HOME. A refreshed login is copied back. bwrap is the sandbox, as for agy: Codex's own cannot nest in it.
+		home="$wt/.codex-home"
+		mkdir -m 700 "$home"
+		cp -p "$HOME/.codex/auth.json" "$home/auth.json"
+		CODEX_HOME="$home" agy_sandboxed "$wt" timeout "$PRINT_TIMEOUT" "$CODEX_NODE" "$CODEX_JS" "${args[@]}" --dangerously-bypass-approvals-and-sandbox "$prompt" </dev/null >"$log" 2>&1 || status=$?
+		# a refreshed login comes back only if it is a plain, newer JSON object: the sandbox could have written anything there
+		if [[ "$home/auth.json" -nt "$HOME/.codex/auth.json" && -f "$home/auth.json" && ! -L "$home/auth.json" ]] &&
+			python3 -c 'import json,sys; sys.exit(not isinstance(json.load(open(sys.argv[1])), dict))' "$home/auth.json" 2>/dev/null; then
+			cp -p "$home/auth.json" "$HOME/.codex/auth.json"
+		fi
+		rm -rf -- "$home"
+	else
+		(cd "$wt" && timeout "$PRINT_TIMEOUT" codex "${args[@]}" --sandbox workspace-write "$prompt" </dev/null) >"$log" 2>&1 || status=$?
+	fi
+	: >"$report"
+	# a symlink here would make cp read a host file into the report
+	[[ ! -f "$last" || -L "$last" || ! -s "$last" ]] || cp -- "$last" "$report"
+	rm -f -- "$last"
+	return "$status"
+}
+
+# The engines a role tries, in order; mixed starts reviewer 2 on the second engine
+role_engines() {
+	local -a o=("${ENGINES[@]}")
+	if [[ "$ENGINE" == mixed && "$1" == 2 && ${#o[@]} -gt 1 ]]; then o=("${o[@]:1}" "${o[0]}"); fi
+	printf '%s\n' "${o[@]}"
+}
+
+# Runs a role on its first engine, and on the next one when the first ends on a usage limit
+run_role() {
+	local role="$1" wt="$2" prompt="$3" report="$4" log="$5" fmt="$6" eng status=0 n=0
+	local -a order
+	mapfile -t order < <(role_engines "$role")
+	for eng in "${order[@]}"; do
+		n=$((n + 1))
+		status=0
+		run_engine "$eng" "$wt" "$prompt" "$report" "$log" "$fmt" || status=$?
+		if [[ "$status" -eq 0 && -s "$report" ]]; then
+			echo "[adv-review] $role ran on $eng"
+			return 0
+		fi
+		# only the end of the log: the model's own text (a review of rate-limit code) must not look like a usage limit
+		(( n < ${#order[@]} )) && grep -qiE "${HARNESS_QUOTA_PATTERN:-quota|rate.?limit|usage limit|resource.?exhausted|too many requests|credits|\b429\b}" < <(tail -n 20 -- "$log" 2>/dev/null) || return "$status"
+		echo "[adv-review] $eng hit a usage limit on $role; trying ${order[n]}" >&2
+	done
+	return "$status"
+}
+
+# What the sandbox may read besides the worktree: the run folder (the judge reads the reports) and the Codex package and node
+AGY_SANDBOX_RO=("$RUN_DIR")
+[[ -z "$CODEX_JS" ]] || AGY_SANDBOX_RO+=("$(dirname -- "$(dirname -- "$CODEX_JS")")" "$CODEX_NODE")
+# HARNESS_SANDBOX_RO: folders under $HOME the project's tests need (a browser cache), read-only, space separated
+for _ro in ${HARNESS_SANDBOX_RO:-}; do [[ "$_ro" == *..* ]] || AGY_SANDBOX_RO+=("$HOME/$_ro"); done
 
 echo "[adv-review] Target : $TARGET_REF (${TARGET_COMMIT:0:8})"
 echo "[adv-review] Base   : $BASE_REF (${BASE_COMMIT:0:8})"
@@ -358,23 +500,12 @@ PROMPT_2="${COMMON_RULES}
 REVIEWER 2 SPECIALIZATION:
 ${HARNESS_REVIEWER_2_FOCUS}"
 
-AGY_COMMON_ARGS=(--sandbox --dangerously-skip-permissions --output-format "$AGY_OUT_FMT" --print-timeout "$PRINT_TIMEOUT")
-if [[ -n "$MODEL_OVERRIDE" ]]; then
-	AGY_COMMON_ARGS+=(--model "$MODEL_OVERRIDE")
-fi
-
 echo "[adv-review] Launching Reviewer 1 and Reviewer 2 in parallel..."
 
-(
-	cd "$WT_1"
-	agy -p "$PROMPT_1" "${AGY_COMMON_ARGS[@]}" > "$REVIEW_1_FILE" 2> "$LOG_1_FILE"
-) &
+run_role 1 "$WT_1" "$PROMPT_1" "$REVIEW_1_FILE" "$LOG_1_FILE" "$AGY_OUT_FMT" &
 PID_1=$!
 
-(
-	cd "$WT_2"
-	agy -p "$PROMPT_2" "${AGY_COMMON_ARGS[@]}" > "$REVIEW_2_FILE" 2> "$LOG_2_FILE"
-) &
+run_role 2 "$WT_2" "$PROMPT_2" "$REVIEW_2_FILE" "$LOG_2_FILE" "$AGY_OUT_FMT" &
 PID_2=$!
 
 STATUS_1=0
@@ -413,16 +544,8 @@ Your mandate:
 You have at most ${PRINT_TIMEOUT} of wall-clock time. Deliver your verdict before it runs out.
 Only if the environment kept you from running the tests or verifying the code, add a line starting with 'ENVIRONMENT PROBLEM:' that says what failed."
 
-	AGY_JUDGE_ARGS=(--sandbox --dangerously-skip-permissions --output-format text --print-timeout "$PRINT_TIMEOUT")
-	if [[ -n "$MODEL_OVERRIDE" ]]; then
-		AGY_JUDGE_ARGS+=(--model "$MODEL_OVERRIDE")
-	fi
-
 	JUDGE_STATUS=0
-	(
-		cd "$WT_JUDGE"
-		agy -p "$JUDGE_PROMPT" "${AGY_JUDGE_ARGS[@]}" > "$VERDICT_FILE" 2> "$RUN_DIR/judge.stderr.log"
-	) || JUDGE_STATUS=$?
+	run_role judge "$WT_JUDGE" "$JUDGE_PROMPT" "$VERDICT_FILE" "$RUN_DIR/judge.stderr.log" text || JUDGE_STATUS=$?
 	echo "[adv-review] Judge finished (exit $JUDGE_STATUS) -> $VERDICT_FILE"
 	# Only plain scripts leave the worktree: a symlink or a directory made there could point anywhere
 	if [[ -d "$WT_JUDGE/.adv-repro" ]]; then
@@ -441,7 +564,7 @@ else
 	echo ""
 	echo "Next step (Phase 3 - Judge):"
 	echo "  Open Antigravity and ask:"
-	echo "  \"Actúa como Juez (Fase 3 de adversarial-review) usando $REVIEW_1_FILE y $REVIEW_2_FILE contra $TARGET_REF.\""
+	echo "  \"Act as the Judge (Phase 3 of adversarial-review) using $REVIEW_1_FILE and $REVIEW_2_FILE against $TARGET_REF.\""
 fi
 
 if [[ "$RUN_JUDGE" == true ]] && [[ "$JUDGE_STATUS" -ne 0 || ! -s "$VERDICT_FILE" ]]; then

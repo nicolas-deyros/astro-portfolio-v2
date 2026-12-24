@@ -20,6 +20,7 @@ set -euo pipefail
 #   --dry-run             Show which branches would be audited without invoking agy
 #   --timeout <duration>  Timeout passed to adv-review.sh (default: 15m)
 #   --max-rounds <n>      Stop auditing a branch after n audits of its unmerged commits (default: 3, 0 = no cap)
+#   --retry-after <sec>   Wait this long before auditing a commit again after a failed audit (default: 3600)
 #   -h, --help            Show this help
 
 usage() {
@@ -39,6 +40,7 @@ Options:
   --dry-run             Print eligible/skipped branches without running adv-review.sh
   --timeout <duration>  Timeout per agy call (default: 15m)
   --max-rounds <n>      Stop auditing a branch after n audits of its unmerged commits (default: 3, 0 = no cap)
+  --retry-after <sec>   Wait this long before auditing a commit again after a failed audit (default: 3600)
   -h, --help            Show this help
 EOF
 }
@@ -53,6 +55,7 @@ SEED_ONLY=false
 DRY_RUN=false
 PRINT_TIMEOUT="15m"
 MAX_ROUNDS=3
+RETRY_AFTER=3600
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -99,6 +102,11 @@ while [[ $# -gt 0 ]]; do
 		--max-rounds)
 			[[ ${2:-} =~ ^[0-9]+$ ]] || { echo "Error: --max-rounds requires a number" >&2; exit 1; }
 			MAX_ROUNDS="$2"
+			shift 2
+			;;
+		--retry-after)
+			[[ ${2:-} =~ ^[0-9]+$ ]] || { echo "Error: --retry-after requires seconds" >&2; exit 1; }
+			RETRY_AFTER="$2"
 			shift 2
 			;;
 		--timeout)
@@ -171,9 +179,16 @@ notify() {
 	fi
 }
 
+# A failed audit (a usage limit, a timeout) is tried again once --retry-after has passed, up to 3 failures per commit
 is_reviewed() {
-	local sha="$1"
-	grep -q "^${sha} " "$STATE_FILE" 2>/dev/null
+	local sha="$1" s _b ts status failures=0
+	while read -r s _b ts status; do
+		[[ "$s" == "$sha" ]] || continue
+		[[ "$status" != failed* ]] && return 0
+		failures=$((failures + 1))
+		(( $(date +%s) - $(date -d "$ts" +%s 2>/dev/null || echo 0) < RETRY_AFTER )) && return 0
+	done <"$STATE_FILE"
+	(( failures >= 3 ))
 }
 
 mark_reviewed() {
@@ -187,7 +202,7 @@ mark_reviewed() {
 count_rounds() {
 	local branch="$1" base_commit="$2" n=0 sha b status
 	while read -r sha b _ status; do
-		[[ "$b" == "$branch" && "$status" != seeded && "$status" != capped ]] || continue
+		[[ "$b" == "$branch" && "$status" != seeded && "$status" != capped && "$status" != failed* ]] || continue
 		git -C "$MAIN_REPO_ROOT" merge-base --is-ancestor "$sha" "$base_commit" 2>/dev/null || n=$((n + 1))
 	done <"$STATE_FILE"
 	echo "$n"
@@ -244,7 +259,7 @@ scan_once() {
 			fi
 			mark_reviewed "$sha" "$branch" "capped"
 			log "Round cap: '$branch' already had $rounds audits of unmerged commits (max $MAX_ROUNDS). Skipping ${sha:0:8}."
-			notify "Adversarial Review: tope de rondas ($REPO_NAME): $branch" "$rounds auditorías sin merge. Revisa a mano o sube --max-rounds." "normal"
+			notify "Adversarial Review: round limit reached ($REPO_NAME): $branch" "$rounds audits without a merge. Review by hand or raise --max-rounds." "normal"
 			continue
 		fi
 
@@ -266,11 +281,11 @@ scan_once() {
 		if [[ "$rc" -eq 0 ]]; then
 			mark_reviewed "$sha" "$branch" "ok"
 			log "Completed audit for '$branch' (${sha:0:8})."
-			notify "Adversarial Review listo ($REPO_NAME): $branch" "Revisa el veredicto en .claude/adversarial-review/ (commit ${sha:0:8})." "normal"
+			notify "Adversarial Review ready ($REPO_NAME): $branch" "Check the verdict in .claude/adversarial-review/ (commit ${sha:0:8})." "normal"
 		else
 			mark_reviewed "$sha" "$branch" "failed(rc=$rc)"
 			log "Audit FAILED (rc=$rc) for '$branch' (${sha:0:8}). See $LOG_FILE"
-			notify "Adversarial Review falló ($REPO_NAME): $branch" "Código de salida $rc. Revisa .claude/adversarial-review/watch.log" "critical"
+			notify "Adversarial Review failed ($REPO_NAME): $branch" "Exit code $rc. Check .claude/adversarial-review/watch.log" "critical"
 		fi
 	done < <(git -C "$MAIN_REPO_ROOT" for-each-ref --format='%(refname:short)	%(objectname)	%(committerdate:unix)' refs/heads)
 }
