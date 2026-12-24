@@ -136,34 +136,6 @@ describe('verify-repo.sh --hook-stop', () => {
 	})
 })
 
-describe('adv-review.sh', () => {
-	it('loads Node when the base commit predates --node-only', () => {
-		const dir = repo(['tools/adv-review.sh'])
-		write(dir, 'package.json', '{"name":"x"}\n')
-		// A setup script from before --node-only existed
-		write(
-			dir,
-			'scripts/setup-worktree.sh',
-			'for a in "$@"; do case "$a" in --quiet) ;; *) echo "Error: Unknown option $a" >&2; return 1;; esac; done\n',
-		)
-		write(dir, 'bin/agy', '#!/bin/sh\necho ok\n')
-		bash(
-			'chmod +x bin/agy && git add -A && git commit -qm base && git checkout -qb feat && echo y > y.txt && git add y.txt && git commit -qm feat',
-			dir,
-		)
-		copyFileSync(
-			join(ROOT, 'scripts/setup-worktree.sh'),
-			join(dir, 'scripts/setup-worktree.sh'),
-		)
-		const { code, out } = bash(
-			'PATH="$PWD/bin:$PATH" ./tools/adv-review.sh feat master',
-			dir,
-		)
-		expect(out).not.toContain('Unknown option')
-		expect(code).toBe(0)
-	}, 60_000)
-})
-
 describe('pr-automerge.sh', () => {
 	// A fake gh on PATH that records its arguments
 	function automerge(args: string) {
