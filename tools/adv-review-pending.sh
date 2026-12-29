@@ -102,6 +102,7 @@ def mask_fences(lines):
 lines = mask_fences(lines)
 
 accepted = 0
+severities = []
 i = 0
 while i < len(lines):
     header = split_row(lines[i])
@@ -112,6 +113,10 @@ while i < len(lines):
                 (idx for idx, h in enumerate(header) if re.search(r"\bstatus\b", h, re.IGNORECASE)),
                 None,
             )
+            severity_idx = next(
+                (idx for idx, h in enumerate(header) if re.search(r"\bseverity\b", h, re.IGNORECASE)),
+                None,
+            )
             i += 2
             while i < len(lines):
                 row = split_row(lines[i])
@@ -120,12 +125,26 @@ while i < len(lines):
                 if status_idx is not None and status_idx < len(row):
                     if re.match(r"^[^a-zA-Z]*accepted\b", row[status_idx], re.IGNORECASE):
                         accepted += 1
+                        cell = row[severity_idx] if severity_idx is not None and severity_idx < len(row) else ""
+                        word = re.search(r"\b(critical|high|medium|low)\b", cell, re.IGNORECASE)
+                        severities.append(word.group(1).capitalize() if word else "unrated")
                 i += 1
             continue
     i += 1
 
-print(accepted)
+order = ["Critical", "High", "Medium", "Low", "unrated"]
+rated = any(s != "unrated" for s in severities)
+print(accepted, ", ".join(f"{severities.count(s)} {s}" for s in order if s in severities) if rated else "", sep="\t")
 PY
+}
+
+# Says so when the reviewed branch has moved since the review (runs without target.txt say nothing)
+stale_note() { # $1: run directory
+	local sha="" ref="" moved
+	[[ -f "$1/target.txt" ]] && read -r sha ref <"$1/target.txt"
+	[[ -n "$sha" && -n "$ref" ]] || return 0
+	moved="$(git -C "$MAIN_REPO_ROOT" rev-list --count "${sha}..${ref}" 2>/dev/null)" || return 0
+	[[ "$moved" == 0 ]] || printf '(stale: %s has %s new commit(s) since this review)' "${ref#refs/heads/}" "$moved"
 }
 
 if [[ "$MODE" == "resolve" ]]; then
@@ -206,7 +225,7 @@ while IFS= read -r verdict; do
 	run_dir="$(dirname "$verdict")"
 	[[ -f "${run_dir}/.resolved" ]] && continue
 
-	accepted_count="$(count_accepted_findings "$verdict")"
+	IFS=$'\t' read -r accepted_count breakdown <<< "$(count_accepted_findings "$verdict")"
 	if (( accepted_count > 0 )); then
 		run_name="$(basename "$run_dir")"
 		if [[ "$REPO_ROOT" == "$MAIN_REPO_ROOT" ]]; then
@@ -214,7 +233,8 @@ while IFS= read -r verdict; do
 		else
 			display_path="${REVIEW_DIR}/${run_name}/verdict.md"
 		fi
-		PENDING_LINES+=("${run_name}|${accepted_count}|${display_path}")
+		note="$(stale_note "$run_dir")"
+		PENDING_LINES+=("${run_name}|${accepted_count} Accepted${breakdown:+ (${breakdown})}|${display_path}${note:+ ${note}}")
 	fi
 done < <(find "$REVIEW_DIR" -mindepth 2 -maxdepth 2 -name 'verdict.md' | sort -r)
 
@@ -231,7 +251,7 @@ if [[ "$MODE" == "hook" ]]; then
 	echo "[Adversarial Review] There are ${#PENDING_LINES[@]} pending verdict(s) with Accepted findings:"
 	for entry in "${PENDING_LINES[@]}"; do
 		IFS='|' read -r run_name count display_path <<< "$entry"
-		echo "  - ${run_name}: ${count} Accepted -> ${display_path}"
+		echo "  - ${run_name}: ${count} -> ${display_path}"
 	done
 	echo "Tell the user in your reply and ask whether to run Phase 4 (red test -> fix -> ./tools/verify-repo.sh green -> ./tools/adv-review-pending.sh --resolve <folder>)."
 elif [[ "$MODE" == "agy-hook" ]]; then
@@ -239,7 +259,7 @@ elif [[ "$MODE" == "agy-hook" ]]; then
 		echo "[Adversarial Review] There are ${#PENDING_LINES[@]} pending verdict(s) with Accepted findings:"
 		for entry in "${PENDING_LINES[@]}"; do
 			IFS='|' read -r run_name count display_path <<< "$entry"
-			echo "  - ${run_name}: ${count} Accepted -> ${display_path}"
+			echo "  - ${run_name}: ${count} -> ${display_path}"
 		done
 		echo "Tell the user in your reply and ask whether to run Phase 4 (red test -> fix -> ./tools/verify-repo.sh green -> ./tools/adv-review-pending.sh --resolve <folder>)."
 	} | python3 -c 'import json, sys; print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": sys.stdin.read().rstrip("\n")}}]}))'
@@ -247,6 +267,6 @@ else
 	echo "Pending adversarial review verdicts (${#PENDING_LINES[@]}):"
 	for entry in "${PENDING_LINES[@]}"; do
 		IFS='|' read -r run_name count display_path <<< "$entry"
-		echo "  - ${run_name}: ${count} Accepted -> ${display_path}"
+		echo "  - ${run_name}: ${count} -> ${display_path}"
 	done
 fi

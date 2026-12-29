@@ -211,7 +211,7 @@ fi
 
 # The harness's own files come from upstream and have their own self-check: reviewing them in every project
 # only breeds findings about the harness. Set HARNESS_REVIEW_EXCLUDE="" in review-config.sh to review them.
-: "${HARNESS_REVIEW_EXCLUDE=tools/adv-review.sh tools/adv-review-pending.sh tools/adv-review-watch.sh tools/verify-repo.sh tools/judge-calibration.sh scripts/setup-worktree.sh .agents/hooks.json .agents/review-config.example.sh .agents/skills/adversarial-review .agents/skills/harness-improve .githooks tools/lib test/agy-sandbox.sh}"
+: "${HARNESS_REVIEW_EXCLUDE=tools/adv-review.sh tools/adv-review-pending.sh tools/adv-review-watch.sh tools/verify-repo.sh tools/judge-calibration.sh tools/prove-fix.sh scripts/setup-worktree.sh .agents/hooks.json .agents/review-config.example.sh .agents/skills/adversarial-review .agents/skills/harness-improve .githooks tools/lib test/agy-sandbox.sh}"
 EXCLUDE_SPECS=()
 EXCLUDE_STR=""
 for p in $HARNESS_REVIEW_EXCLUDE; do
@@ -250,6 +250,10 @@ TIMESTAMP="$(date +%Y%m%d-%H%M%S)-$$"
 BRANCH_SLUG="$(printf '%s' "$TARGET_REF" | tr '/: ' '---' | tr -cd 'a-zA-Z0-9._-')"
 RUN_DIR="$MAIN_ROOT/.claude/adversarial-review/${BRANCH_SLUG}-${TIMESTAMP}"
 mkdir -p "$RUN_DIR"
+# Reviewed commit and branch, so adv-review-pending.sh can tell when a verdict is out of date
+TARGET_BRANCH="$(git -C "${WIP_DIR:-$REPO_ROOT}" rev-parse --symbolic-full-name "$([[ -n "$WIP_DIR" ]] && echo HEAD || echo "$TARGET_REF")" 2>/dev/null || true)"
+[[ "$TARGET_BRANCH" == refs/heads/* ]] || TARGET_BRANCH=""
+printf '%s %s\n' "$TARGET_COMMIT" "$TARGET_BRANCH" >"$RUN_DIR/target.txt"
 
 EXT="$OUTPUT_FORMAT"
 REVIEW_1_FILE="$RUN_DIR/review-1.${EXT}"
@@ -296,7 +300,7 @@ clear_path() {
 
 use_base_instructions() {
 	local wt_path="$1" path
-	local pattern='(^|/)(\.agents|\.claude|\.gemini)(/|$)|(^|/)(AGENTS|CLAUDE|GEMINI)\.md$'
+	local pattern='(^|/)(\.agents|\.claude|\.codex|\.gemini)(/|$)|(^|/)(AGENTS|CLAUDE|GEMINI)\.md$'
 	local -a trusted=()
 
 	while IFS= read -r -d '' path; do
@@ -314,6 +318,7 @@ use_base_instructions() {
 
 	# agy runs hooks.json on the host, so review sessions get none at all
 	clear_path "$wt_path" .agents/hooks.json
+	clear_path "$wt_path" .codex/hooks.json
 }
 
 # A monorepo's node_modules links each workspace package to the main repo, which the sandbox hides (and which is not the
@@ -364,19 +369,45 @@ in_sandbox() {
 	if [[ "$SANDBOX" == on ]]; then agy_sandboxed "$wt" "$@"; else (cd "$wt" && "$@"); fi
 }
 
-# One headless session of one engine: run_engine <engine> <worktree> <prompt> <report> <log> <format>
+# Prints "in=N out=M" for one engine run. agy answers with a JSON envelope: the report file is replaced by its response.
+read_usage() {
+	python3 -I - "$1" "$2" 2>/dev/null <<'PY' || true
+import json, sys
+eng, path = sys.argv[1:]
+text = open(path, errors="replace").read()
+if eng == "agy":
+    data = json.loads(text)
+    usages = [data["usage"]]
+    with open(path, "w") as f:
+        f.write(data.get("response") or "")
+else:
+    usages = []
+    for line in text.splitlines():
+        if line.startswith('{"type":"turn.completed"'):
+            usages.append(json.loads(line)["usage"])
+if usages:
+    print("in=%d out=%d" % tuple(sum(u[k] for u in usages) for k in ("input_tokens", "output_tokens")))
+PY
+}
+
+# One headless session of one engine: run_engine <engine> <worktree> <prompt> <report> <log>
 run_engine() {
-	local eng="$1" wt="$2" prompt="$3" report="$4" log="$5" fmt="$6" last home status=0
+	local eng="$1" wt="$2" prompt="$3" report="$4" log="$5" last home status=0
+	USAGE=""
 	if [[ "$eng" == agy ]]; then
-		local -a args=(--sandbox --dangerously-skip-permissions --output-format "$fmt" --print-timeout "$PRINT_TIMEOUT")
+		# the envelope is JSON whatever the report format is: it carries the token counts
+		local -a args=(--sandbox --dangerously-skip-permissions --output-format json --print-timeout "$PRINT_TIMEOUT")
 		[[ "$SANDBOX" != on ]] || args+=(--settings "$AGY_SANDBOX_SETTINGS")
 		[[ -z "$MODEL_OVERRIDE" ]] || args+=(--model "$MODEL_OVERRIDE")
-		in_sandbox "$wt" agy -p "$prompt" "${args[@]}" >"$report" 2>"$log"
-		return
+		in_sandbox "$wt" agy -p "$prompt" "${args[@]}" >"$report" 2>"$log" || status=$?
+		# a failed run may explain itself only on stdout, and the usage-limit check reads the log
+		[[ "$status" -eq 0 ]] || cat -- "$report" >>"$log"
+		USAGE="$(read_usage agy "$report")"
+		return "$status"
 	fi
 	# Only the last message of Codex is the report
 	last="$wt/.codex-last-message"
-	local -a args=(exec --ephemeral --ignore-user-config --skip-git-repo-check --color never -C "$wt" -o "$last")
+	local -a args=(exec --json --ephemeral --ignore-user-config --skip-git-repo-check --color never -C "$wt" -o "$last")
 	[[ -z "$MODEL_OVERRIDE" ]] || args+=(-m "$MODEL_OVERRIDE")
 	if [[ "$SANDBOX" == on ]]; then
 		# Codex sees an empty home inside bwrap: its login is copied into the worktree (the only writable place) and
@@ -394,6 +425,7 @@ run_engine() {
 	else
 		(cd "$wt" && timeout "$PRINT_TIMEOUT" codex "${args[@]}" --sandbox workspace-write "$prompt" </dev/null) >"$log" 2>&1 || status=$?
 	fi
+	USAGE="$(read_usage codex "$log")"
 	: >"$report"
 	# a symlink here would make cp read a host file into the report
 	[[ ! -f "$last" || -L "$last" || ! -s "$last" ]] || cp -- "$last" "$report"
@@ -410,19 +442,22 @@ role_engines() {
 
 # Runs a role on its first engine, and on the next one when the first ends on a usage limit
 run_role() {
-	local role="$1" wt="$2" prompt="$3" report="$4" log="$5" fmt="$6" eng status=0 n=0
+	local role="$1" wt="$2" prompt="$3" report="$4" log="$5" eng status=0 n=0
 	local -a order
+	local t0
 	mapfile -t order < <(role_engines "$role")
 	for eng in "${order[@]}"; do
 		n=$((n + 1))
 		status=0
-		run_engine "$eng" "$wt" "$prompt" "$report" "$log" "$fmt" || status=$?
+		t0=$SECONDS
+		run_engine "$eng" "$wt" "$prompt" "$report" "$log" || status=$?
 		if [[ "$status" -eq 0 && -s "$report" ]]; then
-			echo "[adv-review] $role ran on $eng"
+			echo "[adv-review] $role ran on $eng in $((SECONDS - t0))s"
+			echo "$role $eng $((SECONDS - t0))s${USAGE:+ $USAGE}" >>"$RUN_DIR/timing.txt"
 			return 0
 		fi
 		# only the end of the log: the model's own text (a review of rate-limit code) must not look like a usage limit
-		(( n < ${#order[@]} )) && grep -qiE "${HARNESS_QUOTA_PATTERN:-quota|rate.?limit|usage limit|resource.?exhausted|too many requests|credits|\b429\b}" < <(tail -n 20 -- "$log" 2>/dev/null) || return "$status"
+		(( n < ${#order[@]} )) && grep -qiE "${HARNESS_QUOTA_PATTERN:-quota|rate.?limit|usage limit|resource.?exhausted|too many requests|credits|\b429\b}" < <(tail -n 20 -- "$log" 2>/dev/null | grep -v '^{"type":"item\.') || return "$status"
 		echo "[adv-review] $eng hit a usage limit on $role; trying ${order[n]}" >&2
 	done
 	return "$status"
@@ -465,10 +500,8 @@ setup_worktree "$WT_1"
 setup_worktree "$WT_2"
 
 FORMAT_INSTRUCTION="Return a structured Markdown report."
-AGY_OUT_FMT="text"
 if [[ "$OUTPUT_FORMAT" == "json" ]]; then
 	FORMAT_INSTRUCTION="Return a valid JSON object with a 'findings' array (each item having file, line, reproduction, expected, actual, severity, confidence)."
-	AGY_OUT_FMT="json"
 fi
 
 DIFF_CMD="git diff ${BASE_COMMIT}...HEAD -- .${EXCLUDE_STR}"
@@ -484,7 +517,7 @@ STRICT ROLE BOUNDARY:
 - ISOLATION: ${HARNESS_ISOLATION_RULES}
 - Do NOT praise the code or summarize what works.
 - Competitive scoring: you only score points for verified, reproducible bugs; fabricated or non-reproducible claims are penalized.
-- Every finding MUST include: (1) Exact file path and line number, (2) Concrete reproduction input or scenario, (3) Expected behavior vs. actual broken behavior, (4) Severity (Critical, High, Medium, Low) and confidence level.
+- Every finding MUST include: (1) Exact file path and line number, (2) Concrete reproduction input or scenario, (3) Expected behavior vs. actual broken behavior, (4) Severity (Critical, High, Medium, Low) and confidence (reproduced, traced in code, or suspected).
 - If you find zero verified bugs, state 'No verified bugs found.'
 - You have at most ${PRINT_TIMEOUT} of wall-clock time. Deliver your report before it runs out.
 - Only if the environment kept you from running the tests or verifying the code, add a line starting with 'ENVIRONMENT PROBLEM:' that says what failed.
@@ -502,10 +535,10 @@ ${HARNESS_REVIEWER_2_FOCUS}"
 
 echo "[adv-review] Launching Reviewer 1 and Reviewer 2 in parallel..."
 
-run_role 1 "$WT_1" "$PROMPT_1" "$REVIEW_1_FILE" "$LOG_1_FILE" "$AGY_OUT_FMT" &
+run_role 1 "$WT_1" "$PROMPT_1" "$REVIEW_1_FILE" "$LOG_1_FILE" &
 PID_1=$!
 
-run_role 2 "$WT_2" "$PROMPT_2" "$REVIEW_2_FILE" "$LOG_2_FILE" "$AGY_OUT_FMT" &
+run_role 2 "$WT_2" "$PROMPT_2" "$REVIEW_2_FILE" "$LOG_2_FILE" &
 PID_2=$!
 
 STATUS_1=0
@@ -540,12 +573,12 @@ Your mandate:
 5. Produce a Markdown Verdict Table with columns: ID | Finding | Source Reviewer | Status (Accepted / Rejected / Noted) | Severity | Technical Justification.
 6. Use Noted, never Accepted, for a Low finding that only reports missing test coverage or an untested branch while the code behaves correctly. Keep it in the table, but leave it out of the Handoff.
 7. After the table, include a concise 'Handoff to Author (Phase 4)' section listing only Accepted findings with exact reproduction steps so the author agent can write failing tests first and then fix them.
-8. For every Accepted finding, also write a standalone bash script at .adv-repro/<ID>.sh in this worktree (ID as in the table, e.g. V-01). It runs from the repository root, exits non-zero while the bug exists and 0 once it is fixed, and touches nothing outside a temporary directory. The author runs it in Phase 4.
+8. For every Accepted finding, also write a standalone bash script at .adv-repro/<ID>.sh in this worktree (ID as in the table, e.g. V-01). It runs from the repository root, exits non-zero while the bug exists and 0 once it is fixed, and touches nothing outside a temporary directory. The author runs it in Phase 4. In the Handoff, name each script as repro/<ID>.sh: the run folder holds the copies, and the author never sees your worktree.
 You have at most ${PRINT_TIMEOUT} of wall-clock time. Deliver your verdict before it runs out.
 Only if the environment kept you from running the tests or verifying the code, add a line starting with 'ENVIRONMENT PROBLEM:' that says what failed."
 
 	JUDGE_STATUS=0
-	run_role judge "$WT_JUDGE" "$JUDGE_PROMPT" "$VERDICT_FILE" "$RUN_DIR/judge.stderr.log" text || JUDGE_STATUS=$?
+	run_role judge "$WT_JUDGE" "$JUDGE_PROMPT" "$VERDICT_FILE" "$RUN_DIR/judge.stderr.log" || JUDGE_STATUS=$?
 	echo "[adv-review] Judge finished (exit $JUDGE_STATUS) -> $VERDICT_FILE"
 	# Only plain scripts leave the worktree: a symlink or a directory made there could point anywhere
 	if [[ -d "$WT_JUDGE/.adv-repro" ]]; then
@@ -573,7 +606,7 @@ if [[ "$RUN_JUDGE" == true ]] && [[ "$JUDGE_STATUS" -ne 0 || ! -s "$VERDICT_FILE
 fi
 
 # A review that could not run the code is not a clean pass; the watcher reports this exit as a failure
-# shortcut: matches markdown reports only, parse the envelope if --format json gets real use
+# shortcut: matches markdown reports only, parse the findings if --format json gets real use
 REPORTS=("$REVIEW_1_FILE" "$REVIEW_2_FILE")
 [[ "$RUN_JUDGE" == true ]] && REPORTS+=("$VERDICT_FILE")
 if grep -hE '^[[:space:]#*>-]*ENVIRONMENT PROBLEM:' "${REPORTS[@]}" >&2; then

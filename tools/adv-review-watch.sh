@@ -19,6 +19,7 @@ set -euo pipefail
 #   --seed                Mark all current local branch HEADs as already reviewed and exit
 #   --dry-run             Show which branches would be audited without invoking agy
 #   --timeout <duration>  Timeout passed to adv-review.sh (default: 15m)
+#   --engine <engine>     Review engine passed to adv-review.sh: agy, codex, auto or mixed (default: its own)
 #   --max-rounds <n>      Stop auditing a branch after n audits of its unmerged commits (default: 3, 0 = no cap)
 #   --retry-after <sec>   Wait this long before auditing a commit again after a failed audit (default: 3600)
 #   -h, --help            Show this help
@@ -39,6 +40,7 @@ Options:
   --seed                Mark all current local branch HEADs as reviewed (prevents auditing old branches)
   --dry-run             Print eligible/skipped branches without running adv-review.sh
   --timeout <duration>  Timeout per agy call (default: 15m)
+  --engine <engine>     Review engine passed to adv-review.sh: agy, codex, auto or mixed (default: its own)
   --max-rounds <n>      Stop auditing a branch after n audits of its unmerged commits (default: 3, 0 = no cap)
   --retry-after <sec>   Wait this long before auditing a commit again after a failed audit (default: 3600)
   -h, --help            Show this help
@@ -54,6 +56,7 @@ USE_JUDGE=true
 SEED_ONLY=false
 DRY_RUN=false
 PRINT_TIMEOUT="15m"
+ENGINE=""
 MAX_ROUNDS=3
 RETRY_AFTER=3600
 
@@ -112,6 +115,11 @@ while [[ $# -gt 0 ]]; do
 		--timeout)
 			[[ $# -ge 2 ]] || { echo "Error: --timeout requires a duration" >&2; exit 1; }
 			PRINT_TIMEOUT="$2"
+			shift 2
+			;;
+		--engine)
+			[[ ${2:-} =~ ^(agy|codex|auto|mixed)$ ]] || { echo "Error: --engine requires agy, codex, auto or mixed" >&2; exit 1; }
+			ENGINE="$2"
 			shift 2
 			;;
 		-h|--help)
@@ -264,13 +272,14 @@ scan_once() {
 		fi
 
 		if [[ "$DRY_RUN" == true ]]; then
-			echo "[dry-run] WOULD AUDIT $branch (${sha:0:8}) vs $BASE_REF (age ${age}s)"
+			echo "[dry-run] WOULD AUDIT $branch (${sha:0:8}) vs $BASE_REF (age ${age}s)${ENGINE:+ with --engine $ENGINE}"
 			continue
 		fi
 
 		log "Auditing branch '$branch' (${sha:0:8}) vs '$BASE_REF'..."
 		local cmd=(bash "$ADV_REVIEW_SCRIPT" "$branch" "$BASE_REF" --timeout "$PRINT_TIMEOUT")
 		[[ "$USE_JUDGE" == true ]] && cmd+=(--judge)
+		[[ -n "$ENGINE" ]] && cmd+=(--engine "$ENGINE")
 
 		local rc=0
 		(
