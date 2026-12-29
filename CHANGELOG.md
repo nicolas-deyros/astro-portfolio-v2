@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.12] - 2026-12-29
+
+### 📝 Content
+
+- Added blog post **Stop Repeating Prompts: Agent Skills in Gemini in Chrome** (`src/content/blog/agent-skills-gemini-in-chrome.mdx`) covering Chrome 157's `SKILL.md` support, 3-stage progressive context loading, and five daily ecommerce/summary skills.
+- Added three technical diagrams in `src/assets/blog/chrome-gemini-skills/` aligned with `DESIGN.md`.
+
 ## [4.6.11] - 2026-12-12
 
 ### 🔒 Security

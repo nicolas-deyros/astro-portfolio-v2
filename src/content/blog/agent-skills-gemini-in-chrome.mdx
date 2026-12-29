@@ -1,0 +1,118 @@
+---
+title: 'Stop Repeating Prompts: Agent Skills in Gemini in Chrome'
+slug: agent-skills-gemini-in-chrome
+date: '2026-12-29'
+author: 'Nicolás Deyros'
+description: 'A practical look at SKILL.md support in Chrome 157, its limits, and five real-world skills I built for ecommerce audits and content summaries.'
+draft: false
+category: 'AI Development'
+image:
+  src: '/src/assets/blog/chrome-gemini-skills/hero-chrome-skills.png'
+  alt: 'Illustration of Chrome 157 Gemini side panel loading a SKILL.md package alongside an active browser tab'
+tags: ['AI', 'Chrome', 'Gemini', 'Ecommerce', 'Productivity', 'Agent Skills']
+---
+
+import { Image } from 'astro:assets'
+import heroChromeSkills from '../../assets/blog/chrome-gemini-skills/hero-chrome-skills.png'
+import threeStageLoading from '../../assets/blog/chrome-gemini-skills/three-stage-loading.png'
+import fiveSkillsToolkit from '../../assets/blog/chrome-gemini-skills/five-skills-toolkit.png'
+
+Anyone who works with AI in the browser eventually hits the same wall: a notes app or Notion page packed with long prompts that you copy and paste every time you need to review a landing page, run a QA pass, or summarize an article. It works, yet it feels repetitive and makes it easy to forget half of your instructions.
+
+With the gradual rollout of the open [Agent Skills (`SKILL.md`)](https://agentskills.io/) standard starting in Chrome 157—detailed in the [Chrome for Developers guide on Skills in Gemini in Chrome](https://developer.chrome.com/blog/skills-in-gemini-in-chrome?hl=en#use_cases)—that workflow shifts meaningfully. If you already author `SKILL.md` files for CLI tools or your IDE, you can now bring those same reusable workflows straight into the browser.
+
+<Image
+	src={heroChromeSkills}
+	alt="Illustration of Chrome 157 Gemini side panel loading a SKILL.md package alongside an active browser tab"
+	class="my-8 w-full rounded-lg border border-slate-200 dark:border-slate-700"
+/>
+
+After reading through the official documentation and testing it hands-on to build my own skill set, here is what actually matters, which constraints exist today, and how I use these skills in my daily workflow.
+
+## What a Skill in Chrome Is (and What It Isn't)
+
+At its core, a skill is a folder containing a `SKILL.md` file. It can also bundle reference files (`pdf`, `csv`, `txt`, `md`, `html`), templates, or style guides inside subfolders. Unlike a loose saved prompt, a skill lives inside Chrome (`chrome://skills`), understands the context of the active tab (plus any tabs you share), and can trigger automatically when your request matches its description—or manually via `/` or the `+` menu in the side panel.
+
+One crucial detail saves a lot of trial and error: Chrome does not implement the entire `SKILL.md` specification. When importing a skill you already use in a CLI agent or IDE, you will run into three boundaries:
+
+- **Minimal frontmatter:** Chrome accepts only `name` (required, up to 64 characters, lowercase letters, numbers, and hyphens), `description` (required, up to 1,024 characters), and `metadata` (optional key-value pairs). Extra fields such as `license` are stripped during import.
+- **Zero executable code:** Chrome does not support scripts. If your skill folder contains a `.js` or `.py` file, Chrome rejects the upload outright. Treat a Chrome skill strictly as an instruction and text-reference package.
+- **Capacity limit:** Up to 100 active skills at the same time.
+
+## How Chrome Decides When to Use a Skill
+
+From a context-window and token-efficiency standpoint, Chrome's loading model is thoughtfully designed. Rather than stuffing every skill into every message, it operates in three progressive stages:
+
+1. **Discovery:** On every prompt, Gemini reads only the `name` and `description` of your active skills to check for a match.
+2. **Activation:** When it finds a match (at most one skill per request), Chrome loads the full `SKILL.md`.
+3. **On-demand references:** Supporting files inside `references/` are opened only when the instructions in `SKILL.md` explicitly tell Gemini to read them.
+
+<Image
+	src={threeStageLoading}
+	alt="Three-stage progressive loading diagram showing Discovery (name and description), Activation (full SKILL.md), and References (on-demand files)"
+	class="my-8 w-full rounded-lg border border-slate-200 dark:border-slate-700"
+/>
+
+That architecture explains the most practical recommendation from the Chrome team: **put your trigger conditions in the `description`**. A vague description means the skill will rarely activate when you expect it to. Spell out both what the skill does and when to invoke it (for example: _"Use when the user asks to audit a landing page..."_).
+
+Another subtle shift affects how you phrase instructions: inside Chrome, you do not need to tell the model _where_ to fetch the page. Because Gemini already reads your active and shared tabs, focus your instructions directly on evaluating what is on screen.
+
+## Putting It Into Practice: My Five Current Skills
+
+After reviewing those rules, I built five focused skills for tasks that used to eat several minutes apiece. All five share the same philosophy: repeatable work, strict output structure, and zero room for meandering filler.
+
+<Image
+	src={fiveSkillsToolkit}
+	alt="Infographic summarizing five practical Chrome Agent Skills grouped into Ecommerce Audits and Executive Summaries"
+	class="my-8 w-full rounded-lg border border-slate-200 dark:border-slate-700"
+/>
+
+### 1. `ecommerce-qa-audit`
+
+Whenever I review a campaign landing page or staging build, I check the same fundamentals: UI polish, baseline accessibility, copy accuracy, and analytics tracking. Instead of relying on memory or pasting an endless checklist, this skill audits the active tab against my standardized verification criteria.
+
+- **What it delivers:** Consistent reviews every time. Whether it is a quick promo landing page or a major launch, the report follows the exact same structure and catches small UI or copy regressions before they ship.
+
+### 2. `seo-audit-ecom`
+
+Tailored specifically for daily ecommerce work, this skill evaluates technical and on-page SEO across category pages, product detail pages (PDPs), and landings: titles, meta descriptions, heading hierarchy, canonicals, `hreflang`, faceted navigation, thin or duplicate content, E-E-A-T signals, and product schema. It also adds a layer that is now impossible to ignore: visibility and citability in AI answer engines (AEO/GEO).
+
+- **What it delivers:** A fast first-pass URL diagnostic without opening three separate browser extensions before writing tickets for engineering or content teams.
+
+### 3. `blog-exec-sum`
+
+Plenty of technical posts stretch two lines of substance across five paragraphs. This skill distills the current article into four non-repetitive blocks: a blunt verdict (`YES` or `NO` on whether it is worth reading in full), the real thesis, actionable takeaways, and the exact sections worth jumping straight to.
+
+- **What it delivers:** A ten-second filter to decide whether to close the tab or invest time reading the entire piece.
+
+### 4. `youtube-exec-sum`
+
+Built on the same philosophy as `blog-exec-sum`, targeted at `youtube.com/watch` pages. It returns the same four structured blocks while adding key moments with timestamps.
+
+- **What it delivers:** Saves sitting through a 25-minute video just to extract one useful concept buried at minute 14.
+
+### 5. `github-exec-sum`
+
+When I come across an interesting repository, this skill inspects the GitHub page and answers directly whether it is worth cloning or testing, what problem it genuinely solves, its technical health and prerequisites, and the key links to inspect next.
+
+- **What it delivers:** Rapid filtering to rule out abandoned or over-hyped repositories without reading an entire README from top to bottom.
+
+## Practical Tips for Building Your Own
+
+If you head to `chrome://skills` (or open the three-dot menu under _Extensions and skills > Manage skills_) to create or import your own skills, keep three habits in mind:
+
+- **Keep `SKILL.md` concise:** Stick to clear steps, an explicit output format, and a short list of common mistakes to avoid. If you have a three-page checklist or detailed style guide, move it into `references/` and instruct the skill to read it when needed.
+- **Design for task types, not one-offs:** A reusable skill for _"generating release notes from closed issues"_ pays dividends every week; a skill hardcoded to a single sprint or launch goes stale immediately.
+- **Reuse what you already have:** You can upload a standalone `SKILL.md`, a folder, or a `.zip` archive—and export any skill back out from the three-dot menu whenever you want to bring it back to another tool.
+
+## Conclusion
+
+Agent Skills in Chrome are not about chasing AI magic or automating everything for the sake of it. Their real leverage is far more grounded: stop repeating context, enforce a response structure that actually fits your workflow, and run it right inside the browser where the work already happens.
+
+---
+
+### Inspiration & Resources
+
+- [Skills in Gemini in Chrome — Chrome for Developers](https://developer.chrome.com/blog/skills-in-gemini-in-chrome?hl=en#use_cases) (primary inspiration and technical reference for this post)
+- [Agent Skills Open Standard (`SKILL.md`)](https://agentskills.io/)
+- Related post: [Implementing Chrome AI APIs in Astro Blog](/blog/chrome-ai-translation-summarizer-implementation/)
