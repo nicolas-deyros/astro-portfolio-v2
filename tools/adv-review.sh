@@ -369,45 +369,19 @@ in_sandbox() {
 	if [[ "$SANDBOX" == on ]]; then agy_sandboxed "$wt" "$@"; else (cd "$wt" && "$@"); fi
 }
 
-# Prints "in=N out=M" for one engine run. agy answers with a JSON envelope: the report file is replaced by its response.
-read_usage() {
-	python3 -I - "$1" "$2" 2>/dev/null <<'PY' || true
-import json, sys
-eng, path = sys.argv[1:]
-text = open(path, errors="replace").read()
-if eng == "agy":
-    data = json.loads(text)
-    usages = [data["usage"]]
-    with open(path, "w") as f:
-        f.write(data.get("response") or "")
-else:
-    usages = []
-    for line in text.splitlines():
-        if line.startswith('{"type":"turn.completed"'):
-            usages.append(json.loads(line)["usage"])
-if usages:
-    print("in=%d out=%d" % tuple(sum(u[k] for u in usages) for k in ("input_tokens", "output_tokens")))
-PY
-}
-
-# One headless session of one engine: run_engine <engine> <worktree> <prompt> <report> <log>
+# One headless session of one engine: run_engine <engine> <worktree> <prompt> <report> <log> <format>
 run_engine() {
-	local eng="$1" wt="$2" prompt="$3" report="$4" log="$5" last home status=0
-	USAGE=""
+	local eng="$1" wt="$2" prompt="$3" report="$4" log="$5" fmt="$6" last home status=0
 	if [[ "$eng" == agy ]]; then
-		# the envelope is JSON whatever the report format is: it carries the token counts
-		local -a args=(--sandbox --dangerously-skip-permissions --output-format json --print-timeout "$PRINT_TIMEOUT")
+		local -a args=(--sandbox --dangerously-skip-permissions --output-format "$fmt" --print-timeout "$PRINT_TIMEOUT")
 		[[ "$SANDBOX" != on ]] || args+=(--settings "$AGY_SANDBOX_SETTINGS")
 		[[ -z "$MODEL_OVERRIDE" ]] || args+=(--model "$MODEL_OVERRIDE")
-		in_sandbox "$wt" agy -p "$prompt" "${args[@]}" >"$report" 2>"$log" || status=$?
-		# a failed run may explain itself only on stdout, and the usage-limit check reads the log
-		[[ "$status" -eq 0 ]] || cat -- "$report" >>"$log"
-		USAGE="$(read_usage agy "$report")"
-		return "$status"
+		in_sandbox "$wt" agy -p "$prompt" "${args[@]}" >"$report" 2>"$log"
+		return
 	fi
 	# Only the last message of Codex is the report
 	last="$wt/.codex-last-message"
-	local -a args=(exec --json --ephemeral --ignore-user-config --skip-git-repo-check --color never -C "$wt" -o "$last")
+	local -a args=(exec --ephemeral --ignore-user-config --skip-git-repo-check --color never -C "$wt" -o "$last")
 	[[ -z "$MODEL_OVERRIDE" ]] || args+=(-m "$MODEL_OVERRIDE")
 	if [[ "$SANDBOX" == on ]]; then
 		# Codex sees an empty home inside bwrap: its login is copied into the worktree (the only writable place) and
@@ -425,7 +399,6 @@ run_engine() {
 	else
 		(cd "$wt" && timeout "$PRINT_TIMEOUT" codex "${args[@]}" --sandbox workspace-write "$prompt" </dev/null) >"$log" 2>&1 || status=$?
 	fi
-	USAGE="$(read_usage codex "$log")"
 	: >"$report"
 	# a symlink here would make cp read a host file into the report
 	[[ ! -f "$last" || -L "$last" || ! -s "$last" ]] || cp -- "$last" "$report"
@@ -442,7 +415,7 @@ role_engines() {
 
 # Runs a role on its first engine, and on the next one when the first ends on a usage limit
 run_role() {
-	local role="$1" wt="$2" prompt="$3" report="$4" log="$5" eng status=0 n=0
+	local role="$1" wt="$2" prompt="$3" report="$4" log="$5" fmt="$6" eng status=0 n=0
 	local -a order
 	local t0
 	mapfile -t order < <(role_engines "$role")
@@ -450,14 +423,14 @@ run_role() {
 		n=$((n + 1))
 		status=0
 		t0=$SECONDS
-		run_engine "$eng" "$wt" "$prompt" "$report" "$log" || status=$?
+		run_engine "$eng" "$wt" "$prompt" "$report" "$log" "$fmt" || status=$?
 		if [[ "$status" -eq 0 && -s "$report" ]]; then
 			echo "[adv-review] $role ran on $eng in $((SECONDS - t0))s"
-			echo "$role $eng $((SECONDS - t0))s${USAGE:+ $USAGE}" >>"$RUN_DIR/timing.txt"
+			echo "$role $eng $((SECONDS - t0))s" >>"$RUN_DIR/timing.txt"
 			return 0
 		fi
 		# only the end of the log: the model's own text (a review of rate-limit code) must not look like a usage limit
-		(( n < ${#order[@]} )) && grep -qiE "${HARNESS_QUOTA_PATTERN:-quota|rate.?limit|usage limit|resource.?exhausted|too many requests|credits|\b429\b}" < <(tail -n 20 -- "$log" 2>/dev/null | grep -v '^{"type":"item\.') || return "$status"
+		(( n < ${#order[@]} )) && grep -qiE "${HARNESS_QUOTA_PATTERN:-quota|rate.?limit|usage limit|resource.?exhausted|too many requests|credits|\b429\b}" < <(tail -n 20 -- "$log" 2>/dev/null) || return "$status"
 		echo "[adv-review] $eng hit a usage limit on $role; trying ${order[n]}" >&2
 	done
 	return "$status"
@@ -500,8 +473,10 @@ setup_worktree "$WT_1"
 setup_worktree "$WT_2"
 
 FORMAT_INSTRUCTION="Return a structured Markdown report."
+AGY_OUT_FMT="text"
 if [[ "$OUTPUT_FORMAT" == "json" ]]; then
 	FORMAT_INSTRUCTION="Return a valid JSON object with a 'findings' array (each item having file, line, reproduction, expected, actual, severity, confidence)."
+	AGY_OUT_FMT="json"
 fi
 
 DIFF_CMD="git diff ${BASE_COMMIT}...HEAD -- .${EXCLUDE_STR}"
@@ -535,10 +510,10 @@ ${HARNESS_REVIEWER_2_FOCUS}"
 
 echo "[adv-review] Launching Reviewer 1 and Reviewer 2 in parallel..."
 
-run_role 1 "$WT_1" "$PROMPT_1" "$REVIEW_1_FILE" "$LOG_1_FILE" &
+run_role 1 "$WT_1" "$PROMPT_1" "$REVIEW_1_FILE" "$LOG_1_FILE" "$AGY_OUT_FMT" &
 PID_1=$!
 
-run_role 2 "$WT_2" "$PROMPT_2" "$REVIEW_2_FILE" "$LOG_2_FILE" &
+run_role 2 "$WT_2" "$PROMPT_2" "$REVIEW_2_FILE" "$LOG_2_FILE" "$AGY_OUT_FMT" &
 PID_2=$!
 
 STATUS_1=0
@@ -578,7 +553,7 @@ You have at most ${PRINT_TIMEOUT} of wall-clock time. Deliver your verdict befor
 Only if the environment kept you from running the tests or verifying the code, add a line starting with 'ENVIRONMENT PROBLEM:' that says what failed."
 
 	JUDGE_STATUS=0
-	run_role judge "$WT_JUDGE" "$JUDGE_PROMPT" "$VERDICT_FILE" "$RUN_DIR/judge.stderr.log" || JUDGE_STATUS=$?
+	run_role judge "$WT_JUDGE" "$JUDGE_PROMPT" "$VERDICT_FILE" "$RUN_DIR/judge.stderr.log" text || JUDGE_STATUS=$?
 	echo "[adv-review] Judge finished (exit $JUDGE_STATUS) -> $VERDICT_FILE"
 	# Only plain scripts leave the worktree: a symlink or a directory made there could point anywhere
 	if [[ -d "$WT_JUDGE/.adv-repro" ]]; then
@@ -606,7 +581,7 @@ if [[ "$RUN_JUDGE" == true ]] && [[ "$JUDGE_STATUS" -ne 0 || ! -s "$VERDICT_FILE
 fi
 
 # A review that could not run the code is not a clean pass; the watcher reports this exit as a failure
-# shortcut: matches markdown reports only, parse the findings if --format json gets real use
+# shortcut: matches markdown reports only, parse the envelope if --format json gets real use
 REPORTS=("$REVIEW_1_FILE" "$REVIEW_2_FILE")
 [[ "$RUN_JUDGE" == true ]] && REPORTS+=("$VERDICT_FILE")
 if grep -hE '^[[:space:]#*>-]*ENVIRONMENT PROBLEM:' "${REPORTS[@]}" >&2; then
