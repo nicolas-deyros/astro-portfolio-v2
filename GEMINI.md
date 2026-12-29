@@ -39,4 +39,9 @@ When asked to review or audit commits, branches, pull requests or another agent'
 - Audit only your own branches: never bring third-party branches into this repository. The watcher audits every local branch, and `agy` reads and runs that code on this machine.
 - Review worktrees take agent instructions from the base commit and load no hooks.
 
+## Before you report done
+
+- Report what you ran to check the change, what you did not check, the decisions you made that the user should know, and which change would be hardest to undo.
+- Corrected twice for the same thing? Prevent it with a check in a script or hook. If none fits, propose a one-line rule and show it before you save it.
+
 <!-- agent-harness:end -->

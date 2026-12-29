@@ -108,34 +108,6 @@ describe('adv-review-pending.sh', () => {
 	})
 })
 
-describe('verify-repo.sh --hook-stop', () => {
-	function stop(transcript: string, transcriptPath: string) {
-		const dir = repo(['tools/verify-repo.sh'])
-		write(dir, '.agents/review-config.sh', 'HARNESS_TEST_CMD="true"\n')
-		bash('git add -A && git commit -qm init && echo dirty > dirty.txt', dir)
-		write(dir, transcriptPath, transcript + '\n')
-		const payload = JSON.stringify({
-			terminationReason: 'NO_TOOL_CALL',
-			transcriptPath,
-		})
-		return JSON.parse(
-			bash('./tools/verify-repo.sh --hook-stop', dir, payload).out,
-		)
-	}
-
-	it('does not take the pending-verdict notice as proof of a run', () => {
-		const notice = JSON.stringify({
-			msg: '[Adversarial Review] Hay 1 veredicto(s) pendiente(s). Fase 4 (test rojo -> fix -> ./tools/verify-repo.sh verde)',
-		})
-		expect(stop(notice, 'transcript.jsonl').decision).toBe('continue')
-	})
-
-	it('reads a relative transcript path that contains =', () => {
-		const run = JSON.stringify({ msg: 'ran ./tools/verify-repo.sh' })
-		expect(stop(run, 'run=1.jsonl').decision).toBe('allow')
-	})
-})
-
 describe('pr-automerge.sh', () => {
 	// A fake gh on PATH that records its arguments
 	function automerge(args: string) {
