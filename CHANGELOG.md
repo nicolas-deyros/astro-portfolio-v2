@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.13] - 2026-12-29
+
+### 📦 Dependencies
+
+- Removed the stale `vite` override, which held `vite` at 8.3.8 while `astro` 7.5.0 asks for ^8.4.1. `vite` is now 8.4.6.
+- New `test/unit/lockfile.test.js` fails when a direct dependency of `astro` resolves outside its declared range (`semver` added to `devDependencies`).
+
 ## [4.6.12] - 2026-12-29
 
 ### 📝 Content
