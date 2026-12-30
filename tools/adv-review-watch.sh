@@ -191,7 +191,8 @@ notify() {
 is_reviewed() {
 	local sha="$1" s _b ts status failures=0
 	while read -r s _b ts status; do
-		[[ "$s" == "$sha" ]] || continue
+		# capped is not reviewed: scan_once decides again, so a higher --max-rounds lifts it
+		[[ "$s" == "$sha" && "$status" != capped ]] || continue
 		[[ "$status" != failed* ]] && return 0
 		failures=$((failures + 1))
 		(( $(date +%s) - $(date -d "$ts" +%s 2>/dev/null || echo 0) < RETRY_AFTER )) && return 0
@@ -265,6 +266,8 @@ scan_once() {
 				echo "[dry-run] skip $branch (${sha:0:8}): round cap, $rounds audits of unmerged commits (max $MAX_ROUNDS)"
 				continue
 			fi
+			# record and notify once, not on every scan
+			awk -v s="$sha" -v b="$branch" '$1 == s && $2 == b && $4 == "capped" { f = 1 } END { exit !f }' "$STATE_FILE" && continue
 			mark_reviewed "$sha" "$branch" "capped"
 			log "Round cap: '$branch' already had $rounds audits of unmerged commits (max $MAX_ROUNDS). Skipping ${sha:0:8}."
 			notify "Adversarial Review: round limit reached ($REPO_NAME): $branch" "$rounds audits without a merge. Review by hand or raise --max-rounds." "normal"
