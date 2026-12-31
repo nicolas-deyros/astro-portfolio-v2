@@ -123,7 +123,7 @@ while i < len(lines):
                 if not row:
                     break
                 if status_idx is not None and status_idx < len(row):
-                    if re.match(r"^[^a-zA-Z]*accepted\b", row[status_idx], re.IGNORECASE):
+                    if re.match(r"^[^a-zA-Z]*accepted(?![a-z])", row[status_idx], re.IGNORECASE):
                         accepted += 1
                         cell = row[severity_idx] if severity_idx is not None and severity_idx < len(row) else ""
                         word = re.search(r"\b(critical|high|medium|low)\b", cell, re.IGNORECASE)
